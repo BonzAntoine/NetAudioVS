@@ -1,0 +1,484 @@
+#include "dvs/aes67_engine.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <random>
+
+#ifdef _WIN32
+  #include <windows.h>
+  #include <mmsystem.h>
+#endif
+
+namespace dvs {
+
+namespace {
+constexpr double kPi = 3.14159265358979323846;
+
+uint32_t random_ssrc() {
+    static std::mt19937 rng(static_cast<uint32_t>(steady_clock_ns()));
+    return rng();
+}
+} // namespace
+
+Aes67Engine::~Aes67Engine() {
+    stop();
+}
+
+std::vector<TxFlowConfig> Aes67Engine::plan_tx_flows(uint16_t channels,
+                                                     const std::string& multicast_prefix) {
+    std::vector<TxFlowConfig> flows;
+    if (channels == 0) return flows;
+    channels = std::min<uint16_t>(channels, kMaxChannels);
+    const uint16_t per_flow = kMaxChannelsPerAes67Flow;
+    const uint16_t count = static_cast<uint16_t>((channels + per_flow - 1) / per_flow);
+    for (uint16_t i = 0; i < count && i < kMaxFlows; ++i) {
+        TxFlowConfig flow;
+        flow.name = "OpenDVS-TX-" + std::to_string(i + 1);
+        flow.multicast_ip = multicast_prefix + "." + std::to_string(i + 1);
+        flow.rtp_port = kDefaultRtpPort;
+        flow.start_channel = static_cast<uint16_t>(i * per_flow);
+        flow.channel_count = std::min<uint16_t>(per_flow, channels - flow.start_channel);
+        flows.push_back(flow);
+    }
+    return flows;
+}
+
+bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
+    if (running_.load()) stop();
+
+    config_ = config;
+    if (config_.sample_rate == 0) config_.sample_rate = 48000;
+    if (config_.tx_channels == 0) config_.tx_channels = 1;
+    if (config_.rx_channels == 0) config_.rx_channels = 1;
+    config_.tx_channels = std::min<uint16_t>(config_.tx_channels, kMaxChannels);
+    config_.rx_channels = std::min<uint16_t>(config_.rx_channels, kMaxChannels);
+
+    NetSocket::init_networking();
+
+    // No explicit flows: split the requested TX channels into 8-channel AES67 flows,
+    // which is what Dante (Brooklyn II) accepts.
+    if (tx_flows_.empty()) {
+        for (const auto& flow : plan_tx_flows(config_.tx_channels)) {
+            if (!add_tx_flow(flow, error)) return false;
+        }
+    }
+
+    if (!shm_.create(config_.sample_rate, config_.tx_channels, config_.rx_channels,
+                     static_cast<uint32_t>(config_.latency_ms))) {
+        if (error) *error = "cannot create shared memory segment " + ShmBridge::object_name();
+        return false;
+    }
+
+    if (!tx_socket_.open_udp() || !tx_socket_.set_multicast_interface(config_.bind_interface_ip) ||
+        !tx_socket_.set_multicast_ttl(1) || !tx_socket_.set_multicast_loop(true)) {
+        if (error) *error = "cannot open TX socket on interface " + config_.bind_interface_ip;
+        shm_.detach();
+        return false;
+    }
+    tx_socket_.set_dscp(46); // EF
+
+    ptp_.start(config_.bind_interface_ip, kAes67PtpDomain, config_.ptp_leader_fallback);
+
+    std::vector<Aes67StreamInfo> local;
+    for (auto& flow : tx_flows_) {
+        flow.info = make_stream_info(flow.config);
+        local.push_back(flow.info);
+    }
+    sap_.set_local_streams(local);
+    sap_.start(config_.bind_interface_ip);
+
+    test_tone_.store(config_.test_tone_enabled);
+    test_tone_channel_.store(config_.test_tone_channel);
+    tone_phase_ = 0.0;
+
+    const uint32_t frames = std::max<uint32_t>(1, config_.sample_rate / 1000);
+    tx_block_.assign(static_cast<size_t>(frames) * config_.tx_channels, 0.0f);
+    rx_block_.assign(static_cast<size_t>(frames) * config_.rx_channels, 0.0f);
+    for (auto& flow : tx_flows_) {
+        flow.scratch.assign(static_cast<size_t>(frames) * flow.config.channel_count, 0.0f);
+    }
+    // Mark running before RX threads start so their loop condition is already true.
+    running_.store(true);
+    for (auto* route : rx_routes_) {
+        route->scratch.assign(static_cast<size_t>(frames) * route->config.channel_count, 0.0f);
+        route->jitter.configure(route->config.channel_count, route->config.sample_rate,
+                                static_cast<uint32_t>(config_.latency_ms));
+        route->socket.close();
+        if (route->socket.open_udp() && route->socket.bind_any(route->config.rtp_port, true) &&
+            route->socket.join_multicast(route->config.multicast_ip, config_.bind_interface_ip) &&
+            route->socket.set_recv_timeout_ms(100)) {
+            route->active.store(true);
+            route->thread = std::thread(&Aes67Engine::rx_loop, this, route);
+            next_rx_local_ = std::max<uint16_t>(
+                next_rx_local_,
+                static_cast<uint16_t>(route->config.local_start_channel + route->config.channel_count));
+        } else if (error) {
+            *error = "cannot join " + route->config.multicast_ip + ":" +
+                     std::to_string(route->config.rtp_port);
+        }
+    }
+
+    shm_.note_daemon_heartbeat();
+    io_thread_ = std::thread(&Aes67Engine::io_loop, this);
+    return true;
+}
+
+void Aes67Engine::stop() {
+    running_.store(false);
+    {
+        std::lock_guard<std::mutex> routes_lock(routes_mutex_);
+        for (auto* route : rx_routes_) {
+            route->active.store(false);
+            route->socket.close();
+        }
+    }
+    if (io_thread_.joinable()) io_thread_.join();
+    {
+        std::lock_guard<std::mutex> routes_lock(routes_mutex_);
+        for (auto* route : rx_routes_) {
+            if (route->thread.joinable()) route->thread.join();
+            delete route;
+        }
+        rx_routes_.clear();
+    }
+    sap_.stop();
+    ptp_.stop();
+    tx_socket_.close();
+    tx_flows_.clear();
+    shm_.detach();
+    NetSocket::shutdown_networking();
+}
+
+bool Aes67Engine::add_tx_flow(const TxFlowConfig& flow, std::string* error) {
+    if (running_.load()) {
+        if (error) *error = "stop engine before changing TX flows";
+        return false;
+    }
+    if (tx_flows_.size() >= kMaxFlows || flow.channel_count == 0 ||
+        flow.channel_count > kMaxChannelsPerAes67Flow ||
+        static_cast<uint32_t>(flow.start_channel) + flow.channel_count > kMaxChannels ||
+        flow.multicast_ip.empty() || flow.rtp_port == 0) {
+        if (error) *error = "invalid TX flow (max 8 channels per flow, valid channel range required)";
+        return false;
+    }
+    TxFlowState state;
+    state.config = flow;
+    state.info = make_stream_info(flow);
+    state.ssrc = random_ssrc();
+    tx_flows_.push_back(std::move(state));
+    return true;
+}
+
+bool Aes67Engine::spawn_rx_route(const RxRouteConfig& route, std::string* error) {
+    if (rx_routes_.size() >= kMaxFlows) {
+        if (error) *error = "maximum RX route count reached";
+        return false;
+    }
+    if (route.channel_count == 0 || route.channel_count > kMaxChannelsPerAes67Flow ||
+        route.sample_rate == 0 ||
+        static_cast<uint32_t>(route.local_start_channel) + route.channel_count > config_.rx_channels ||
+        route.multicast_ip.empty() || route.rtp_port == 0) {
+        if (error) *error = "invalid RX route or local channel range";
+        return false;
+    }
+
+    auto* state = new RxRouteState;
+    state->config = route;
+    state->jitter.configure(route.channel_count, route.sample_rate,
+                            static_cast<uint32_t>(config_.latency_ms));
+    const uint32_t frames = std::max<uint32_t>(1, config_.sample_rate / 1000);
+    state->scratch.assign(static_cast<size_t>(frames) * route.channel_count, 0.0f);
+    if (running_.load()) {
+        if (!state->socket.open_udp() || !state->socket.bind_any(route.rtp_port, true) ||
+            !state->socket.join_multicast(route.multicast_ip, config_.bind_interface_ip) ||
+            !state->socket.set_recv_timeout_ms(100)) {
+            if (error) *error = "cannot join " + route.multicast_ip + ":" + std::to_string(route.rtp_port);
+            delete state;
+            return false;
+        }
+        state->active.store(true);
+        state->thread = std::thread(&Aes67Engine::rx_loop, this, state);
+    }
+
+
+    rx_routes_.push_back(state);
+    return true;
+}
+
+bool Aes67Engine::add_rx_route(const RxRouteConfig& route, std::string* error) {
+    if (running_.load()) {
+        if (error) *error = "stop engine before adding RX routes";
+        return false;
+    }
+    std::lock_guard<std::mutex> routes_lock(routes_mutex_);
+    return spawn_rx_route(route, error);
+}
+
+std::vector<RxRouteConfig> Aes67Engine::rx_routes() const {
+    std::lock_guard<std::mutex> lk(routes_mutex_);
+    std::vector<RxRouteConfig> out;
+    out.reserve(rx_routes_.size());
+    for (const auto* route : rx_routes_) out.push_back(route->config);
+    return out;
+}
+
+
+
+std::vector<std::string> Aes67Engine::rx_follow_notes() const {
+    std::lock_guard<std::mutex> lk(routes_mutex_);
+    return follow_notes_;
+}
+
+void Aes67Engine::follow_discovered_streams() {
+    if (!rx_follow_.load()) return;
+    std::lock_guard<std::mutex> routes_lock(routes_mutex_);
+
+    auto note = [this](const Aes67StreamInfo& stream, const std::string& reason) {
+        const std::string line = stream.session_name + " (" + stream.multicast_ip + ":" +
+                                 std::to_string(stream.rtp_port) + "): " + reason;
+        for (const auto& existing : follow_notes_) {
+            if (existing == line) return; // avoid repeating every 50 ms
+        }
+        if (follow_notes_.size() < 32) follow_notes_.push_back(line);
+    };
+
+    for (const auto& stream : sap_.discovered_streams()) {
+        // Skip our own announcements.
+        if (stream.is_local || stream.origin_ip == config_.bind_interface_ip) continue;
+        if (stream.channels == 0) {
+            note(stream, "no channels in SDP");
+            continue;
+        }
+        if (stream.channels > kMaxChannelsPerAes67Flow) {
+            note(stream, "more than 8 channels per flow; create 8-channel AES67 flows on the mixer");
+            continue;
+        }
+        if (stream.sample_rate != config_.sample_rate) {
+            note(stream, "sample rate " + std::to_string(stream.sample_rate) + " != engine " +
+                             std::to_string(config_.sample_rate));
+            continue;
+        }
+
+        bool known = false;
+        for (const auto* route : rx_routes_) {
+            if (route->config.multicast_ip == stream.multicast_ip &&
+                route->config.rtp_port == stream.rtp_port) {
+                known = true;
+                break;
+            }
+        }
+        if (known) continue;
+
+        if (static_cast<uint32_t>(next_rx_local_) + stream.channels > config_.rx_channels) {
+            note(stream, "no free local RX channels left (raise --rx)");
+            continue;
+        }
+
+        RxRouteConfig route;
+        route.stream_id = stream.id;
+        route.multicast_ip = stream.multicast_ip;
+        route.rtp_port = stream.rtp_port;
+        route.stream_channel_offset = 0;
+        route.local_start_channel = next_rx_local_;
+        route.channel_count = stream.channels;
+        route.payload_type = stream.payload_type;
+        route.bit_depth = stream.bit_depth;
+        route.sample_rate = stream.sample_rate;
+        std::string error;
+        if (spawn_rx_route(route, &error)) {
+            next_rx_local_ = static_cast<uint16_t>(next_rx_local_ + stream.channels);
+        } else {
+            note(stream, "subscribe failed: " + error);
+        }
+    }
+}
+
+void Aes67Engine::set_test_tone(bool enabled, uint16_t channel) {
+    test_tone_channel_.store(channel);
+    test_tone_.store(enabled);
+}
+
+Aes67StreamInfo Aes67Engine::make_stream_info(const TxFlowConfig& flow) const {
+    Aes67StreamInfo info;
+    info.session_name = config_.device_name + " : " + flow.name;
+    info.origin_ip = config_.bind_interface_ip;
+    info.multicast_ip = flow.multicast_ip;
+    info.rtp_port = flow.rtp_port;
+    info.payload_type = flow.payload_type;
+    info.sample_rate = config_.sample_rate;
+    info.channels = flow.channel_count;
+    info.bit_depth = flow.bit_depth;
+    info.ptime_ms = 1.0;
+    info.ptp_domain = kAes67PtpDomain;
+    info.ptp_grandmaster = ptp_.grandmaster_id_string();
+    for (uint16_t ch = 0; ch < flow.channel_count; ++ch)
+        info.channel_labels.push_back("Ch " + std::to_string(flow.start_channel + ch + 1));
+
+    info.is_local = true;
+    return info;
+}
+
+
+void Aes67Engine::io_loop() {
+#ifdef _WIN32
+    // Default Windows timer resolution is ~15.6 ms; request 1 ms for AES67 packet pacing.
+    ::timeBeginPeriod(1);
+    ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+#endif
+    const uint32_t frames = std::max<uint32_t>(1, config_.sample_rate / 1000);
+    const auto period = std::chrono::microseconds(1000);
+    auto next = std::chrono::steady_clock::now();
+    uint64_t tick = 0;
+
+    while (running_.load()) {
+        next += period;
+        std::this_thread::sleep_until(next);
+        if (!running_.load()) break;
+
+        const uint64_t ptp_ns = ptp_.current_ptp_ns();
+        tx_tick(tick, frames, ptp_ns);
+        rx_tick(frames);
+        ++tick;
+        if ((tick % 50) == 0) follow_discovered_streams();
+
+        if (std::chrono::steady_clock::now() > next + std::chrono::milliseconds(2)) {
+            // Fell behind (scheduler hiccup / heavy load): resync instead of bursting.
+            std::lock_guard<std::mutex> lk(stats_mutex_);
+            ++stats_.late_ticks;
+            next = std::chrono::steady_clock::now();
+        }
+        if ((tick % 100) == 0) shm_.note_daemon_heartbeat();
+    }
+#ifdef _WIN32
+    ::timeEndPeriod(1);
+#endif
+}
+
+void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
+    (void)tick;
+    const uint16_t tx_channels = config_.tx_channels;
+
+    if (test_tone_.load()) {
+        std::fill(tx_block_.begin(), tx_block_.end(), 0.0f);
+        const uint16_t channel = std::min<uint16_t>(test_tone_channel_.load(), tx_channels - 1);
+        const double step = 2.0 * kPi * 1000.0 / static_cast<double>(config_.sample_rate);
+        for (uint32_t f = 0; f < frames; ++f) {
+            tx_block_[static_cast<size_t>(f) * tx_channels + channel] =
+                static_cast<float>(0.25 * std::sin(tone_phase_));
+            tone_phase_ += step;
+            if (tone_phase_ >= 2.0 * kPi) tone_phase_ -= 2.0 * kPi;
+        }
+    } else {
+        const uint32_t got = shm_.read_tx(tx_block_.data(), frames);
+        if (got < frames) {
+            std::lock_guard<std::mutex> lk(stats_mutex_);
+            stats_.tx_shm_underruns += frames - got;
+        }
+    }
+
+    if (tx_flows_.empty()) return;
+    const uint32_t timestamp = PtpClock::ptp_ns_to_rtp_timestamp(ptp_ns, config_.sample_rate);
+
+    for (auto& flow : tx_flows_) {
+        const uint16_t count = flow.config.channel_count;
+        for (uint32_t f = 0; f < frames; ++f) {
+            std::memcpy(&flow.scratch[static_cast<size_t>(f) * count],
+                        &tx_block_[static_cast<size_t>(f) * tx_channels + flow.config.start_channel],
+                        sizeof(float) * count);
+        }
+
+        RtpHeader header;
+        header.payload_type = flow.config.payload_type;
+        header.sequence = flow.sequence++;
+        header.timestamp = timestamp;
+        header.ssrc = flow.ssrc;
+
+        // ponytail: pack_packet returns a fresh vector per packet (~1 kHz x flows); switch to a
+        // caller-provided buffer if allocation jitter ever shows up in xrun measurements.
+        const auto packet = RtpCodec::pack_packet(header, flow.scratch.data(), frames, count,
+                                                  flow.config.bit_depth);
+        const int sent = tx_socket_.send_to(packet.data(), packet.size(), flow.config.multicast_ip,
+                                            flow.config.rtp_port);
+        if (sent > 0) {
+            std::lock_guard<std::mutex> lk(stats_mutex_);
+            ++stats_.tx_packets;
+            stats_.tx_bytes += static_cast<uint64_t>(sent);
+        }
+    }
+}
+
+void Aes67Engine::rx_tick(uint32_t frames) {
+    if (rx_routes_.empty()) return;
+    std::lock_guard<std::mutex> routes_lock(routes_mutex_);
+    const uint16_t rx_channels = config_.rx_channels;
+    std::fill(rx_block_.begin(), rx_block_.end(), 0.0f);
+
+    for (auto* route : rx_routes_) {
+        if (!route->active.load()) continue;
+        const uint16_t count = route->config.channel_count;
+        uint32_t got = 0;
+        {
+            std::lock_guard<std::mutex> lk(route->mutex);
+            got = route->jitter.pull_frames(route->scratch.data(), frames);
+        }
+        if (got == 0) continue;
+        const uint16_t base = route->config.local_start_channel;
+        for (uint32_t f = 0; f < frames; ++f) {
+            for (uint16_t c = 0; c < count; ++c) {
+                rx_block_[static_cast<size_t>(f) * rx_channels + base + c] =
+                    route->scratch[static_cast<size_t>(f) * count + c];
+            }
+        }
+    }
+    shm_.write_rx(rx_block_.data(), frames);
+}
+
+void Aes67Engine::rx_loop(RxRouteState* route) {
+    std::vector<uint8_t> buffer(2048);
+    std::vector<float> decoded;
+    const uint16_t count = route->config.channel_count;
+
+    while (running_.load() && route->active.load()) {
+        const int n = route->socket.recv_from(buffer.data(), buffer.size());
+        if (n <= 0) continue;
+
+        RtpHeader header;
+        if (!RtpCodec::unpack_packet(buffer.data(), static_cast<size_t>(n), count,
+                                     route->config.bit_depth, header, decoded)) {
+            continue;
+        }
+        const uint32_t frames = static_cast<uint32_t>(decoded.size() / count);
+        if (frames == 0) continue;
+
+        uint64_t lost = 0;
+        {
+            std::lock_guard<std::mutex> lk(route->mutex);
+            if (route->has_last_sequence) {
+                const uint16_t expected = static_cast<uint16_t>(route->last_sequence + 1);
+                if (header.sequence != expected) lost = static_cast<uint16_t>(header.sequence - expected);
+            }
+            route->last_sequence = header.sequence;
+            route->has_last_sequence = true;
+            route->jitter.push_packet(header.timestamp, decoded.data(), frames);
+        }
+
+        std::lock_guard<std::mutex> lk(stats_mutex_);
+        ++stats_.rx_packets;
+        stats_.rx_sequence_lost += lost;
+    }
+}
+
+EngineStats Aes67Engine::stats() const {
+    std::lock_guard<std::mutex> lk(stats_mutex_);
+    EngineStats s = stats_;
+    s.ptp = ptp_.status();
+    return s;
+}
+
+std::vector<Aes67StreamInfo> Aes67Engine::discovered_streams() const {
+    return sap_.discovered_streams();
+}
+
+} // namespace dvs
