@@ -1,0 +1,354 @@
+// Assert-based self-checks for the OpenDVS core modules implemented today.
+// No framework on purpose: ctest runs this binary and any failed CHECK returns non-zero.
+#include "dvs/ptp_clock.hpp"
+#include "dvs/aes67_engine.hpp"
+
+#include "dvs/rtp_audio.hpp"
+#include "dvs/sap_sdp.hpp"
+#include "dvs/shm_bridge.hpp"
+
+#include "dvs/types.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+
+#define CHECK(cond)                                                             \
+    do {                                                                        \
+        if (!(cond)) {                                                          \
+            std::fprintf(stderr, "FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); \
+            ++g_failures;                                                       \
+        }                                                                       \
+    } while (0)
+
+#define CHECK_NEAR(actual, expected, tol) \
+    CHECK(std::fabs(double(actual) - double(expected)) <= (tol))
+
+void put_be16(uint8_t* p, uint16_t v) {
+    p[0] = static_cast<uint8_t>(v >> 8);
+    p[1] = static_cast<uint8_t>(v & 0xFF);
+}
+
+void put_be32(uint8_t* p, uint32_t v) {
+    p[0] = static_cast<uint8_t>(v >> 24);
+    p[1] = static_cast<uint8_t>((v >> 16) & 0xFF);
+    p[2] = static_cast<uint8_t>((v >> 8) & 0xFF);
+    p[3] = static_cast<uint8_t>(v & 0xFF);
+}
+
+// Minimal 44-byte PTPv2 packet: common header + 10-byte timestamp field.
+std::vector<uint8_t> make_ptp(uint8_t message_type, uint16_t flags, uint64_t seconds, uint32_t nanos) {
+    std::vector<uint8_t> buf(44, 0);
+    buf[0] = static_cast<uint8_t>(message_type & 0x0F);
+    buf[1] = 0x02; // PTP version 2
+    put_be16(&buf[2], 44);
+    buf[4] = 0x00; // domain 0
+    put_be16(&buf[6], flags);
+    const uint8_t clock_id[8] = {0x00, 0x1D, 0xC1, 0xFF, 0xFE, 0x00, 0x00, 0x01};
+    std::memcpy(&buf[20], clock_id, sizeof(clock_id));
+    put_be16(&buf[28], 1); // portNumber
+    put_be16(&buf[30], 7); // sequenceId
+    buf[34] = static_cast<uint8_t>((seconds >> 40) & 0xFF);
+    buf[35] = static_cast<uint8_t>((seconds >> 32) & 0xFF);
+    buf[36] = static_cast<uint8_t>((seconds >> 24) & 0xFF);
+    buf[37] = static_cast<uint8_t>((seconds >> 16) & 0xFF);
+    buf[38] = static_cast<uint8_t>((seconds >> 8) & 0xFF);
+    buf[39] = static_cast<uint8_t>(seconds & 0xFF);
+    put_be32(&buf[40], nanos);
+    return buf;
+}
+
+
+void test_ptp_timestamp_conversion() {
+    using dvs::PtpClock;
+    CHECK(PtpClock::ptp_ns_to_rtp_timestamp(0, 48000) == 0);
+    CHECK(PtpClock::ptp_ns_to_rtp_timestamp(1000000000ULL, 48000) == 48000);
+    CHECK(PtpClock::ptp_ns_to_rtp_timestamp(500000000ULL, 48000) == 24000);
+    CHECK(PtpClock::ptp_ns_to_rtp_timestamp(250000000ULL, 48000) == 12000);
+    CHECK(PtpClock::ptp_ns_to_rtp_timestamp(1000000000ULL, 96000) == 96000);
+    CHECK(PtpClock::ptp_ns_to_rtp_timestamp(89479ULL * 1000000000ULL, 48000) == 24704u);
+    CHECK(PtpClock::ptp_ns_to_rtp_timestamp(100000ULL * 1000000000ULL, 48000) == 505032704u);
+}
+
+void test_ptp_parsing() {
+    using dvs::PtpClock;
+    using dvs::PtpPacketHeader;
+    PtpPacketHeader hdr;
+    uint64_t ts = 0;
+    const auto sync = make_ptp(0x0, 0x0200, 1700000000ULL, 500000000u);
+    CHECK(PtpClock::parse_ptp_message(sync.data(), sync.size(), hdr, ts));
+    CHECK(hdr.version == 2);
+    CHECK(hdr.domain_number == 0);
+    CHECK(hdr.message_type == 0x0);
+    CHECK(hdr.sequence_id == 7);
+    CHECK(ts == 1700000000ULL * 1000000000ULL + 500000000ULL);
+    const auto follow_up = make_ptp(0x8, 0, 1700000001ULL, 250000000u);
+    CHECK(PtpClock::parse_ptp_message(follow_up.data(), follow_up.size(), hdr, ts));
+    CHECK(ts == 1700000001ULL * 1000000000ULL + 250000000ULL);
+    auto wrong_version = sync;
+    wrong_version[1] = 1;
+    CHECK(!PtpClock::parse_ptp_message(wrong_version.data(), wrong_version.size(), hdr, ts));
+    CHECK(!PtpClock::parse_ptp_message(sync.data(), 20, hdr, ts));
+    CHECK(!PtpClock::parse_ptp_message(sync.data(), 40, hdr, ts));
+    const std::array<uint8_t, 8> id{0x00, 0x1D, 0xC1, 0xFF, 0xFE, 0x00, 0x00, 0x01};
+    CHECK(PtpClock::format_clock_id(id) == "00-1D-C1-FF-FE-00-00-01");
+}
+
+dvs::Aes67StreamInfo make_stream() {
+    dvs::Aes67StreamInfo s;
+    s.session_name = "OpenDVS-TX-1";
+    s.origin_ip = "192.168.10.50";
+    s.multicast_ip = "239.69.10.1";
+    s.rtp_port = 5004;
+    s.payload_type = 96;
+    s.sample_rate = 48000;
+    s.channels = 8;
+    s.bit_depth = dvs::BitDepth::Pcm24;
+    s.ptime_ms = 1.0;
+    s.ptp_domain = 0;
+    s.ptp_grandmaster = "00-1D-C1-FF-FE-00-00-01";
+    for (int i = 1; i <= 8; ++i) s.channel_labels.push_back("Ch " + std::to_string(i));
+    return s;
+}
+
+void test_sdp_roundtrip() {
+    using dvs::SapSdpManager;
+    const auto stream = make_stream();
+    const std::string sdp = SapSdpManager::build_sdp(stream, 1000);
+    CHECK(sdp.find("a=clock-domain:PTPv2 0") != std::string::npos);
+    CHECK(sdp.find("a=rtpmap:96 L24/48000/8") != std::string::npos);
+    CHECK(sdp.find("a=ptime:1") != std::string::npos);
+    CHECK(sdp.find("c=IN IP4 239.69.10.1/32") != std::string::npos);
+
+    dvs::Aes67StreamInfo parsed;
+    CHECK(SapSdpManager::parse_sdp(sdp, parsed));
+    CHECK(parsed.session_name == stream.session_name);
+    CHECK(parsed.origin_ip == stream.origin_ip);
+    CHECK(parsed.multicast_ip == stream.multicast_ip);
+    CHECK(parsed.rtp_port == 5004);
+    CHECK(parsed.payload_type == 96);
+    CHECK(parsed.sample_rate == 48000);
+    CHECK(parsed.channels == 8);
+    CHECK(parsed.bit_depth == dvs::BitDepth::Pcm24);
+    CHECK_NEAR(parsed.ptime_ms, 1.0, 1e-9);
+    CHECK(parsed.ptp_domain == 0);
+    CHECK(parsed.ptp_grandmaster == stream.ptp_grandmaster);
+    CHECK(parsed.channel_labels.size() == 8);
+    CHECK(!parsed.id.empty());
+
+    dvs::Aes67StreamInfo rejected;
+    CHECK(!SapSdpManager::parse_sdp("v=0\r\ns=no media\r\n", rejected));
+}
+
+void test_sap_roundtrip() {
+    using dvs::SapSdpManager;
+    const auto stream = make_stream();
+    const std::string sdp = SapSdpManager::build_sdp(stream, 42);
+
+    const auto packet = SapSdpManager::build_sap_packet(stream.origin_ip, 0xABCD, sdp, false);
+    CHECK(packet.size() > 8);
+    CHECK(packet[0] == 0x20);
+    CHECK(packet[1] == 0x00);
+
+    dvs::SapPacket parsed;
+    CHECK(SapSdpManager::parse_sap_packet(packet.data(), packet.size(), parsed));
+    CHECK(!parsed.is_deletion);
+    CHECK(parsed.msg_id_hash == 0xABCD);
+    CHECK(parsed.origin_ip == stream.origin_ip);
+    CHECK(parsed.sdp_text == sdp);
+
+    const auto deletion = SapSdpManager::build_sap_packet(stream.origin_ip, 0xABCD, sdp, true);
+    dvs::SapPacket parsed_deletion;
+    CHECK(SapSdpManager::parse_sap_packet(deletion.data(), deletion.size(), parsed_deletion));
+    CHECK(parsed_deletion.is_deletion);
+
+    std::vector<uint8_t> bad(packet);
+    bad[0] = 0x00;
+    CHECK(!SapSdpManager::parse_sap_packet(bad.data(), bad.size(), parsed));
+    CHECK(!SapSdpManager::parse_sap_packet(packet.data(), 4, parsed));
+}
+
+
+void test_rtp_codec() {
+    using dvs::BitDepth;
+    using dvs::RtpCodec;
+    using dvs::RtpHeader;
+
+    CHECK(RtpCodec::bytes_per_sample(BitDepth::Pcm16) == 2);
+    CHECK(RtpCodec::bytes_per_sample(BitDepth::Pcm24) == 3);
+    CHECK(RtpCodec::bytes_per_sample(BitDepth::Pcm32) == 4);
+
+    RtpHeader hdr;
+    hdr.sequence = 1234;
+    hdr.timestamp = 48000;
+    hdr.ssrc = 0x11223344;
+    hdr.payload_type = 96;
+
+    const uint32_t frames = 48;
+    const uint16_t channels = 8;
+    std::vector<float> input(static_cast<size_t>(frames) * channels);
+    const float pattern[4] = {0.0f, 0.5f, -0.5f, 0.25f};
+    for (size_t i = 0; i < input.size(); ++i) input[i] = pattern[i % 4];
+
+    for (BitDepth depth : {BitDepth::Pcm16, BitDepth::Pcm24}) {
+        const size_t bps = RtpCodec::bytes_per_sample(depth);
+        const auto packet = RtpCodec::pack_packet(hdr, input.data(), frames, channels, depth);
+        CHECK(packet.size() == RtpCodec::kRtpHeaderBytes + static_cast<size_t>(frames) * channels * bps);
+        CHECK(packet.size() < 1500); // must stay under Ethernet MTU
+        RtpHeader decoded_hdr;
+        std::vector<float> decoded;
+        CHECK(RtpCodec::unpack_packet(packet.data(), packet.size(), channels, depth, decoded_hdr, decoded));
+        CHECK(decoded_hdr.version == 2);
+        CHECK(decoded_hdr.payload_type == hdr.payload_type);
+        CHECK(decoded_hdr.sequence == hdr.sequence);
+        CHECK(decoded_hdr.timestamp == hdr.timestamp);
+        CHECK(decoded_hdr.ssrc == hdr.ssrc);
+        CHECK(decoded.size() == input.size());
+        const double tol = (depth == BitDepth::Pcm16) ? 1.0 / 32768.0 : 1.0 / 8388608.0;
+        for (size_t i = 0; i < input.size(); ++i) CHECK_NEAR(decoded[i], input[i], tol);
+    }
+
+    // AES67 sizing from the protocol doc: 12 + 48 * 8 * 3 = 1164 bytes.
+    const auto l24 = RtpCodec::pack_packet(hdr, input.data(), 48, 8, BitDepth::Pcm24);
+    CHECK(l24.size() == 1164);
+
+    RtpHeader bad_hdr;
+    std::vector<float> bad_out;
+    CHECK(!RtpCodec::unpack_packet(l24.data(), 8, channels, BitDepth::Pcm24, bad_hdr, bad_out));
+    std::vector<uint8_t> wrong_version(l24);
+    wrong_version[0] = 0x00;
+    CHECK(!RtpCodec::unpack_packet(wrong_version.data(), wrong_version.size(), channels,
+                                   BitDepth::Pcm24, bad_hdr, bad_out));
+}
+
+
+void test_jitter_buffer() {
+    dvs::JitterBuffer jitter;
+    jitter.configure(2, 48000, 4); // 4 ms target == 192 frames
+    CHECK(jitter.buffered_frames() == 0);
+
+    float out[96] = {};
+    CHECK(!jitter.pull_frames(out, 48)); // not primed yet: silence, no underrun counted
+    for (int i = 0; i < 96; ++i) CHECK(out[i] == 0.0f);
+
+    const uint32_t frames = 48;
+    std::vector<float> packet(static_cast<size_t>(frames) * 2);
+    for (uint32_t p = 0; p < 4; ++p) {
+        const float value = 0.1f * static_cast<float>(p + 1);
+        for (auto& sample : packet) sample = value;
+        jitter.push_packet(p * frames, packet.data(), frames);
+    }
+    CHECK(jitter.buffered_frames() == 192);
+
+    for (uint32_t p = 0; p < 4; ++p) {
+        CHECK(jitter.pull_frames(out, frames));
+        const float expected = 0.1f * static_cast<float>(p + 1);
+        for (uint32_t i = 0; i < frames * 2; ++i) CHECK_NEAR(out[i], expected, 1e-6);
+    }
+    CHECK(jitter.buffered_frames() == 0);
+
+    // Starved buffer: silence out, underrun counted once.
+    CHECK(!jitter.pull_frames(out, frames));
+    CHECK(jitter.underruns() == 1);
+    for (uint32_t i = 0; i < frames * 2; ++i) CHECK(out[i] == 0.0f);
+}
+
+void test_shm_bridge() {
+    dvs::ShmBridge creator;
+    CHECK(creator.create(48000, 4, 2, 4));
+    CHECK(creator.is_open());
+
+
+    CHECK(creator.is_creator());
+    CHECK(creator.capacity_frames() == 9600); // 200 ms @ 48 kHz
+    CHECK(creator.tx_channels() == 4);
+    CHECK(creator.rx_channels() == 2);
+
+    // Attaching from a second handle models the driver opening the daemon's segment.
+    dvs::ShmBridge driver;
+    CHECK(driver.attach());
+    CHECK(driver.is_open());
+    CHECK(!driver.is_creator());
+
+    const float tx_frames[8] = {0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f};
+    creator.write_tx(tx_frames, 2); // 2 frames x 4 channels
+    float out[8] = {};
+    CHECK(driver.read_tx(out, 2) == 2);
+    for (int i = 0; i < 8; ++i) CHECK_NEAR(out[i], tx_frames[i], 1e-6);
+
+    // Starved reader: no frames, silence, underrun counted.
+    CHECK(driver.read_tx(out, 2) == 0);
+    for (int i = 0; i < 8; ++i) CHECK(out[i] == 0.0f);
+    CHECK(driver.tx_underruns() > 0);
+
+    const float rx_frames[4] = {0.11f, 0.22f, 0.33f, 0.44f};
+    driver.write_rx(rx_frames, 2); // 2 frames x 2 channels
+    CHECK(creator.read_rx(out, 2) == 2);
+    for (int i = 0; i < 4; ++i) CHECK_NEAR(out[i], rx_frames[i], 1e-6);
+
+    creator.note_daemon_heartbeat();
+    CHECK(creator.daemon_heartbeat_ms() > 0);
+
+    driver.detach();
+    CHECK(!driver.is_open());
+    creator.detach();
+    CHECK(!creator.is_open());
+}
+
+void test_plan_tx_flows() {
+    using dvs::Aes67Engine;
+    using dvs::TxFlowConfig;
+
+    auto flows = Aes67Engine::plan_tx_flows(8);
+    CHECK(flows.size() == 1);
+    CHECK(flows[0].channel_count == 8);
+    CHECK(flows[0].start_channel == 0);
+    CHECK(flows[0].multicast_ip == "239.69.10.1");
+
+    flows = Aes67Engine::plan_tx_flows(32);
+    CHECK(flows.size() == 4);
+    for (size_t i = 0; i < flows.size(); ++i) {
+        CHECK(flows[i].channel_count == 8);
+        CHECK(flows[i].start_channel == i * 8);
+        CHECK(flows[i].multicast_ip == "239.69.10." + std::to_string(i + 1));
+    }
+
+    // Partial last flow must cover the remaining channels only.
+    flows = Aes67Engine::plan_tx_flows(20);
+    CHECK(flows.size() == 3);
+    CHECK(flows[2].start_channel == 16);
+    CHECK(flows[2].channel_count == 4);
+
+    // Never exceed the 8-channel-per-flow Dante limit.
+    flows = Aes67Engine::plan_tx_flows(64);
+    CHECK(flows.size() == 8);
+    for (const auto& f : flows) CHECK(f.channel_count <= dvs::kMaxChannelsPerAes67Flow);
+
+    CHECK(Aes67Engine::plan_tx_flows(0).empty());
+}
+
+} // namespace
+
+int main() {
+    test_ptp_timestamp_conversion();
+    test_ptp_parsing();
+    test_sdp_roundtrip();
+    test_sap_roundtrip();
+    test_rtp_codec();
+    test_jitter_buffer();
+    test_shm_bridge();
+    test_plan_tx_flows();
+
+    if (g_failures != 0) {
+        std::fprintf(stderr, "test_aes67: %d check(s) failed\n", g_failures);
+        return 1;
+    }
+    std::printf("test_aes67: all core checks passed\n");
+    return 0;
+}

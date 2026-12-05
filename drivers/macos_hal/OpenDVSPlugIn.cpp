@@ -1,0 +1,501 @@
+// CoreAudio AudioServerPlugIn for OpenDVS.
+// The audio callback only copies between shared memory and CoreAudio buffers; all network
+// work lives in the opendvs daemon (see docs/ARCHITECTURE.md).
+#include <CoreAudio/AudioHardware.h>
+#include <CoreAudio/AudioServerPlugIn.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <mach/mach_time.h>
+
+#include <atomic>
+#include <cstring>
+
+#include "dvs/shm_bridge.hpp"
+
+namespace {
+
+constexpr AudioObjectID kDriverID = 1;
+constexpr AudioObjectID kDeviceID = 2;
+constexpr AudioObjectID kStreamInID = 3;
+constexpr AudioObjectID kStreamOutID = 4;
+
+constexpr UInt32 kDefaultChannels = 16;
+constexpr Float64 kSampleRate = 48000.0;
+constexpr UInt32 kZeroTimeStampPeriod = 512;
+constexpr UInt32 kMinBufferFrames = 32;
+constexpr UInt32 kMaxBufferFrames = 4096;
+
+struct State {
+    dvs::ShmBridge shm;
+    std::atomic<UInt32> ioClients{0};
+    std::atomic<UInt32> bufferFrames{kZeroTimeStampPeriod};
+    Float64 anchorSample = 0;
+    UInt64 anchorHost = 0;
+    UInt64 seed = 1;
+};
+
+State g;
+
+UInt32 output_channels() {
+    const UInt32 ch = g.shm.is_open() ? g.shm.tx_channels() : 0;
+    return ch ? ch : kDefaultChannels;
+}
+
+UInt32 input_channels() {
+    const UInt32 ch = g.shm.is_open() ? g.shm.rx_channels() : 0;
+    return ch ? ch : kDefaultChannels;
+}
+
+UInt32 channels_for_scope(AudioObjectPropertyScope scope) {
+    return scope == kAudioObjectPropertyScopeInput ? input_channels() : output_channels();
+}
+
+void fill_asbd(AudioStreamBasicDescription& asbd, UInt32 channels) {
+    std::memset(&asbd, 0, sizeof(asbd));
+    asbd.mSampleRate = kSampleRate;
+    asbd.mFormatID = kAudioFormatLinearPCM;
+    asbd.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+    asbd.mBytesPerPacket = channels * sizeof(Float32);
+    asbd.mFramesPerPacket = 1;
+    asbd.mBytesPerFrame = channels * sizeof(Float32);
+    asbd.mChannelsPerFrame = channels;
+    asbd.mBitsPerChannel = 32;
+}
+
+void fill_layout(AudioChannelLayout& layout, UInt32 channels) {
+    std::memset(&layout, 0, sizeof(layout));
+    layout.mChannelLayoutTag = kAudioChannelLayoutTag_DiscreteInOrder | channels;
+}
+
+} // namespace
+
+namespace {
+struct Desc { UInt32 size = 0; const void* bytes = nullptr; CFTypeRef cf = nullptr; bool ok = false; };
+Desc raw(UInt32 n, const void* p) { return {n, p, nullptr, true}; }
+Desc string_desc(CFStringRef s) { thread_local CFStringRef value; value = s; return {sizeof(value), &value, s, true}; }
+bool device(AudioObjectID id) { return id == kDeviceID; }
+bool stream(AudioObjectID id) { return id == kStreamInID || id == kStreamOutID; }
+
+Desc describe(AudioObjectID obj, const AudioObjectPropertyAddress& a) {
+    const auto s = a.mSelector;
+    const auto scope = a.mScope;
+    if (s == kAudioObjectPropertyBaseClass) {
+        static const UInt32 v = kAudioObjectClassID; return raw(sizeof(v), &v);
+    }
+    if (s == kAudioObjectPropertyClass) {
+        static const UInt32 plugin = kAudioPlugInClassID, dev = kAudioDeviceClassID, str = kAudioStreamClassID;
+        if (obj == kDriverID) return raw(sizeof(plugin), &plugin);
+        if (device(obj)) return raw(sizeof(dev), &dev);
+        if (stream(obj)) return raw(sizeof(str), &str);
+    }
+    if (s == kAudioObjectPropertyOwner) {
+        static const UInt32 none = kAudioObjectUnknown, owner = kDriverID;
+        if (obj == kDriverID) return raw(sizeof(none), &none);
+        if (device(obj) || stream(obj)) return raw(sizeof(owner), &owner);
+    }
+    if (s == kAudioObjectPropertyName || s == kAudioObjectPropertyManufacturer) {
+        if (obj == kStreamInID) return string_desc(CFSTR("OpenDVS Input"));
+        if (obj == kStreamOutID) return string_desc(CFSTR("OpenDVS Output"));
+        if (obj == kDriverID || device(obj)) return string_desc(CFSTR("OpenDVS"));
+    }
+    if (s == kAudioObjectPropertyOwnedObjects) {
+        static const AudioObjectID children[] = {kStreamInID, kStreamOutID};
+        static const AudioObjectID dev[] = {kDeviceID};
+        if (obj == kDriverID) return raw(sizeof(dev), dev);
+        if (device(obj)) return raw(sizeof(children), children);
+        return raw(0, nullptr);
+    }
+    if (obj == kDriverID) {
+        if (s == kAudioPlugInPropertyDeviceList) {
+            static const AudioObjectID dev[] = {kDeviceID}; return raw(sizeof(dev), dev);
+        }
+        if (s == kAudioObjectPropertyControlList) {
+            return raw(0, nullptr);
+        }
+    }
+    if (device(obj)) {
+        if (s == kAudioDevicePropertyDeviceUID || s == kAudioDevicePropertyModelUID)
+            return string_desc(CFSTR("OpenDVS:Virtual"));
+        if (s == kAudioDevicePropertyTransportType) {
+            static const UInt32 v = kAudioDeviceTransportTypeVirtual; return raw(sizeof(v), &v);
+        }
+        if (s == kAudioDevicePropertyDeviceIsAlive ||
+            s == kAudioDevicePropertyDeviceCanBeDefaultDevice ||
+            s == kAudioDevicePropertyDeviceCanBeDefaultSystemDevice) {
+            static const UInt32 yes = 1; return raw(sizeof(yes), &yes);
+        }
+        if (s == kAudioDevicePropertyIsHidden) {
+            static const UInt32 no = 0; return raw(sizeof(no), &no);
+        }
+        if (s == kAudioDevicePropertyPreferredChannelsForStereo) {
+            static const UInt32 ch[2] = {1, 2}; return raw(sizeof(ch), ch);
+        }
+        if (s == kAudioObjectPropertyControlList) {
+            return raw(0, nullptr);
+        }
+        if (s == kAudioDevicePropertyDeviceIsRunning) {
+            static UInt32 v; v = g.ioClients.load() ? 1 : 0; return raw(sizeof(v), &v);
+        }
+        if (s == kAudioDevicePropertyClockDomain) {
+            static const UInt32 v = 0; return raw(sizeof(v), &v);
+        }
+        if (s == kAudioDevicePropertyLatency || s == kAudioDevicePropertySafetyOffset) {
+            static const UInt32 v = 192; return raw(sizeof(v), &v);
+        }
+        if (s == kAudioDevicePropertyZeroTimeStampPeriod) {
+            static const UInt32 v = kZeroTimeStampPeriod; return raw(sizeof(v), &v);
+        }
+        if (s == kAudioDevicePropertyBufferFrameSize) {
+            static UInt32 v; v = g.bufferFrames.load(); return raw(sizeof(v), &v);
+        }
+        if (s == kAudioDevicePropertyBufferFrameSizeRange) {
+            static const AudioValueRange r{kMinBufferFrames, kMaxBufferFrames}; return raw(sizeof(r), &r);
+        }
+        if (s == kAudioDevicePropertyNominalSampleRate) {
+            static const Float64 v = kSampleRate; return raw(sizeof(v), &v);
+        }
+        if (s == kAudioDevicePropertyAvailableNominalSampleRates) {
+            static const AudioValueRange r[] = {{kSampleRate, kSampleRate}}; return raw(sizeof(r), r);
+        }
+        if (s == kAudioDevicePropertyStreams) {
+            static const AudioObjectID in = kStreamInID, out = kStreamOutID;
+            if (scope == kAudioObjectPropertyScopeInput) return raw(sizeof(in), &in);
+            if (scope == kAudioObjectPropertyScopeOutput) return raw(sizeof(out), &out);
+            static const AudioObjectID both[] = {kStreamInID, kStreamOutID}; return raw(sizeof(both), both);
+        }
+    }
+
+    if (device(obj)) {
+        if (s == kAudioDevicePropertyStreamConfiguration) {
+            static AudioBufferList list;
+            const UInt32 ch = channels_for_scope(scope);
+            list.mNumberBuffers = 1; list.mBuffers[0].mNumberChannels = ch;
+            list.mBuffers[0].mDataByteSize = ch * sizeof(Float32) * g.bufferFrames.load();
+            list.mBuffers[0].mData = nullptr; return raw(sizeof(list), &list);
+        }
+        if (s == kAudioDevicePropertyPreferredChannelLayout) {
+            static AudioChannelLayout layout;
+            const UInt32 ch = channels_for_scope(scope);
+            fill_layout(layout, ch); return raw(sizeof(layout), &layout);
+        }
+    }
+    if (stream(obj)) {
+        const bool in = obj == kStreamInID;
+        if (s == kAudioStreamPropertyDirection) {
+            static const UInt32 input = 1, output = 0; return raw(sizeof(UInt32), in ? &input : &output);
+        }
+        if (s == kAudioStreamPropertyTerminalType) {
+            static const UInt32 v = kAudioStreamTerminalTypeLine; return raw(sizeof(v), &v);
+        }
+        if (s == kAudioStreamPropertyStartingChannel) {
+            static const UInt32 v = 1; return raw(sizeof(v), &v);
+        }
+        if (s == kAudioStreamPropertyLatency) {
+            static const UInt32 v = 0; return raw(sizeof(v), &v);
+        }
+        if (s == kAudioStreamPropertyVirtualFormat || s == kAudioStreamPropertyPhysicalFormat) {
+            static AudioStreamBasicDescription f; fill_asbd(f, in ? input_channels() : output_channels());
+            return raw(sizeof(f), &f);
+        }
+        if (s == kAudioStreamPropertyAvailableVirtualFormats || s == kAudioStreamPropertyAvailablePhysicalFormats) {
+            static AudioStreamRangedDescription f;
+            fill_asbd(f.mFormat, in ? input_channels() : output_channels());
+            f.mSampleRateRange = {kSampleRate, kSampleRate}; return raw(sizeof(f), &f);
+        }
+    }
+    return {};
+}
+} // namespace
+
+
+namespace {
+
+AudioServerPlugInDriverInterface* gInterface = nullptr;
+
+OSStatus STDMETHODCALLTYPE QueryInterfaceImpl(void*, REFIID uuid, LPVOID* out);
+ULONG STDMETHODCALLTYPE AddRefImpl(void*);
+ULONG STDMETHODCALLTYPE ReleaseImpl(void*);
+OSStatus STDMETHODCALLTYPE InitializeImpl(AudioServerPlugInDriverRef, AudioServerPlugInHostRef);
+OSStatus STDMETHODCALLTYPE CreateDeviceImpl(AudioServerPlugInDriverRef, CFDictionaryRef,
+                                            const AudioServerPlugInClientInfo*, AudioObjectID*);
+OSStatus STDMETHODCALLTYPE DestroyDeviceImpl(AudioServerPlugInDriverRef, AudioObjectID);
+OSStatus STDMETHODCALLTYPE AddDeviceClientImpl(AudioServerPlugInDriverRef, AudioObjectID,
+                                               const AudioServerPlugInClientInfo*);
+OSStatus STDMETHODCALLTYPE RemoveDeviceClientImpl(AudioServerPlugInDriverRef, AudioObjectID,
+                                                  const AudioServerPlugInClientInfo*);
+OSStatus STDMETHODCALLTYPE PerformDeviceConfigurationChangeImpl(AudioServerPlugInDriverRef,
+                                                                AudioObjectID, UInt64, void*);
+OSStatus STDMETHODCALLTYPE AbortDeviceConfigurationChangeImpl(AudioServerPlugInDriverRef,
+                                                              AudioObjectID, UInt64, void*);
+Boolean STDMETHODCALLTYPE HasPropertyImpl(AudioServerPlugInDriverRef, AudioObjectID, pid_t,
+                                          const AudioObjectPropertyAddress*);
+OSStatus STDMETHODCALLTYPE IsPropertySettableImpl(AudioServerPlugInDriverRef, AudioObjectID, pid_t,
+                                                  const AudioObjectPropertyAddress*, Boolean*);
+OSStatus STDMETHODCALLTYPE GetPropertyDataSizeImpl(AudioServerPlugInDriverRef, AudioObjectID, pid_t,
+                                                   const AudioObjectPropertyAddress*, UInt32,
+                                                   const void*, UInt32*);
+OSStatus STDMETHODCALLTYPE GetPropertyDataImpl(AudioServerPlugInDriverRef, AudioObjectID, pid_t,
+                                               const AudioObjectPropertyAddress*, UInt32, const void*,
+                                               UInt32, UInt32*, void*);
+OSStatus STDMETHODCALLTYPE SetPropertyDataImpl(AudioServerPlugInDriverRef, AudioObjectID, pid_t,
+                                               const AudioObjectPropertyAddress*, UInt32, const void*,
+                                               UInt32, const void*);
+OSStatus STDMETHODCALLTYPE StartIOImpl(AudioServerPlugInDriverRef, AudioObjectID, UInt32);
+OSStatus STDMETHODCALLTYPE StopIOImpl(AudioServerPlugInDriverRef, AudioObjectID, UInt32);
+OSStatus STDMETHODCALLTYPE GetZeroTimeStampImpl(AudioServerPlugInDriverRef, AudioObjectID, UInt32,
+                                                Float64*, UInt64*, UInt64*);
+OSStatus STDMETHODCALLTYPE WillDoIOOperationImpl(AudioServerPlugInDriverRef, AudioObjectID, UInt32, UInt32,
+                                                 Boolean*, Boolean*);
+OSStatus STDMETHODCALLTYPE BeginIOOperationImpl(AudioServerPlugInDriverRef, AudioObjectID, UInt32,
+                                                UInt32, UInt32,
+                                                const AudioServerPlugInIOCycleInfo*);
+OSStatus STDMETHODCALLTYPE DoIOOperationImpl(AudioServerPlugInDriverRef, AudioObjectID,
+                                             AudioObjectID, UInt32, UInt32, UInt32,
+                                             const AudioServerPlugInIOCycleInfo*, void*, void*);
+OSStatus STDMETHODCALLTYPE EndIOOperationImpl(AudioServerPlugInDriverRef, AudioObjectID, UInt32,
+                                              UInt32, UInt32,
+                                              const AudioServerPlugInIOCycleInfo*);
+
+AudioServerPlugInDriverInterface gDriverInterface = {
+    nullptr,
+    QueryInterfaceImpl,
+    AddRefImpl,
+    ReleaseImpl,
+    InitializeImpl,
+    CreateDeviceImpl,
+    DestroyDeviceImpl,
+    AddDeviceClientImpl,
+    RemoveDeviceClientImpl,
+    PerformDeviceConfigurationChangeImpl,
+    AbortDeviceConfigurationChangeImpl,
+    HasPropertyImpl,
+    IsPropertySettableImpl,
+    GetPropertyDataSizeImpl,
+    GetPropertyDataImpl,
+    SetPropertyDataImpl,
+    StartIOImpl,
+    StopIOImpl,
+    GetZeroTimeStampImpl,
+    WillDoIOOperationImpl,
+    BeginIOOperationImpl,
+    DoIOOperationImpl,
+    EndIOOperationImpl,
+};
+
+} // namespace
+
+extern "C" void* OpenDVS_Create(CFAllocatorRef, CFUUIDRef requested_type) {
+    // coreaudiod asks for the driver *interface* UUID, not the plug-in type UUID. Accept
+    // either (and anything else) so the factory never hands the host a NULL driver ref.
+    (void)requested_type;
+    gInterface = &gDriverInterface;
+    return &gInterface;
+}
+
+
+namespace {
+
+OSStatus STDMETHODCALLTYPE QueryInterfaceImpl(void*, REFIID uuid, LPVOID* out) {
+    if (out == nullptr) return E_POINTER;
+    // AudioServerPlugInDriverRef is a double pointer (AudioServerPlugInDriverInterface**),
+    // i.e. &gInterface — NOT &gDriverInterface (whose first field _reserved is nullptr).
+    (void)uuid;
+    gInterface = &gDriverInterface;
+    *out = &gInterface;
+    return S_OK;
+}
+
+ULONG STDMETHODCALLTYPE AddRefImpl(void*) { return 1; }
+ULONG STDMETHODCALLTYPE ReleaseImpl(void*) { return 1; }
+
+OSStatus STDMETHODCALLTYPE InitializeImpl(AudioServerPlugInDriverRef, AudioServerPlugInHostRef) {
+    // The daemon may not be running yet; attach() failing just means silence until it is.
+    g.shm.attach();
+    return noErr;
+}
+
+OSStatus STDMETHODCALLTYPE CreateDeviceImpl(AudioServerPlugInDriverRef, CFDictionaryRef,
+                                            const AudioServerPlugInClientInfo*, AudioObjectID*) {
+    return kAudioHardwareIllegalOperationError;
+}
+
+OSStatus STDMETHODCALLTYPE DestroyDeviceImpl(AudioServerPlugInDriverRef, AudioObjectID) {
+    return kAudioHardwareIllegalOperationError;
+}
+
+OSStatus STDMETHODCALLTYPE AddDeviceClientImpl(AudioServerPlugInDriverRef, AudioObjectID,
+                                               const AudioServerPlugInClientInfo*) { return noErr; }
+OSStatus STDMETHODCALLTYPE RemoveDeviceClientImpl(AudioServerPlugInDriverRef, AudioObjectID,
+                                                  const AudioServerPlugInClientInfo*) { return noErr; }
+OSStatus STDMETHODCALLTYPE PerformDeviceConfigurationChangeImpl(AudioServerPlugInDriverRef,
+        AudioObjectID, UInt64, void*) { return noErr; }
+OSStatus STDMETHODCALLTYPE AbortDeviceConfigurationChangeImpl(AudioServerPlugInDriverRef,
+        AudioObjectID, UInt64, void*) { return noErr; }
+
+Boolean STDMETHODCALLTYPE HasPropertyImpl(AudioServerPlugInDriverRef, AudioObjectID object,
+                                          pid_t, const AudioObjectPropertyAddress* address) {
+    if (address == nullptr) return false;
+    if (object == kDriverID && address->mSelector == kAudioPlugInPropertyTranslateUIDToDevice) return true;
+    return describe(object, *address).ok;
+}
+
+OSStatus STDMETHODCALLTYPE IsPropertySettableImpl(AudioServerPlugInDriverRef, AudioObjectID object,
+                                                  pid_t, const AudioObjectPropertyAddress* address,
+                                                  Boolean* out) {
+    if (address == nullptr || out == nullptr) return kAudioHardwareIllegalOperationError;
+    *out = object == kDeviceID &&
+        (address->mSelector == kAudioDevicePropertyNominalSampleRate ||
+         address->mSelector == kAudioDevicePropertyBufferFrameSize);
+    return noErr;
+}
+
+OSStatus STDMETHODCALLTYPE GetPropertyDataSizeImpl(AudioServerPlugInDriverRef, AudioObjectID object,
+                                                   pid_t, const AudioObjectPropertyAddress* address,
+                                                   UInt32, const void*, UInt32* out_size) {
+    if (address == nullptr || out_size == nullptr) return kAudioHardwareIllegalOperationError;
+    if (object == kDriverID && address->mSelector == kAudioPlugInPropertyTranslateUIDToDevice) {
+        *out_size = sizeof(AudioObjectID);
+        return noErr;
+    }
+    const Desc d = describe(object, *address);
+    if (!d.ok) return kAudioHardwareUnknownPropertyError;
+    *out_size = d.size;
+    return noErr;
+}
+
+OSStatus STDMETHODCALLTYPE GetPropertyDataImpl(AudioServerPlugInDriverRef, AudioObjectID object,
+                                               pid_t, const AudioObjectPropertyAddress* address,
+                                               UInt32 in_qualifier_size, const void* in_qualifier_data,
+                                               UInt32 size, UInt32* out_size,
+                                               void* out_data) {
+    if (address == nullptr || out_data == nullptr) return kAudioHardwareIllegalOperationError;
+    if (object == kDriverID && address->mSelector == kAudioPlugInPropertyTranslateUIDToDevice) {
+        if (size < sizeof(AudioObjectID)) return kAudioHardwareBadPropertySizeError;
+        AudioObjectID result = kAudioObjectUnknown;
+        if (in_qualifier_size == sizeof(CFStringRef) && in_qualifier_data != nullptr) {
+            CFStringRef uid = nullptr;
+            std::memcpy(&uid, in_qualifier_data, sizeof(uid));
+            if (uid != nullptr && CFStringCompare(uid, CFSTR("OpenDVS:Virtual"), 0) == kCFCompareEqualTo) {
+                result = kDeviceID;
+            }
+        }
+        std::memcpy(out_data, &result, sizeof(result));
+        if (out_size != nullptr) *out_size = sizeof(result);
+        return noErr;
+    }
+    const Desc d = describe(object, *address);
+    if (!d.ok) return kAudioHardwareUnknownPropertyError;
+    if (size < d.size) return kAudioHardwareBadPropertySizeError;
+    if (d.size > 0 && d.bytes != nullptr) std::memcpy(out_data, d.bytes, d.size);
+    if (d.cf != nullptr) CFRetain(d.cf);
+    if (out_size != nullptr) *out_size = d.size;
+    return noErr;
+}
+
+OSStatus STDMETHODCALLTYPE SetPropertyDataImpl(AudioServerPlugInDriverRef, AudioObjectID object,
+                                               pid_t, const AudioObjectPropertyAddress* address,
+                                               UInt32, const void*, UInt32 size, const void* data) {
+    if (address == nullptr || data == nullptr) return kAudioHardwareIllegalOperationError;
+    if (object != kDeviceID) return kAudioHardwareUnknownPropertyError;
+    if (address->mSelector == kAudioDevicePropertyNominalSampleRate) {
+        if (size < sizeof(Float64)) return kAudioHardwareBadPropertySizeError;
+        Float64 rate = 0;
+        std::memcpy(&rate, data, sizeof(rate));
+        // AES67/Dante interop is fixed at 48 kHz (see docs/PROTOCOL_AES67.md).
+        return rate == kSampleRate ? noErr : kAudioDeviceUnsupportedFormatError;
+    }
+    if (address->mSelector == kAudioDevicePropertyBufferFrameSize) {
+        if (size < sizeof(UInt32)) return kAudioHardwareBadPropertySizeError;
+        UInt32 frames = 0;
+        std::memcpy(&frames, data, sizeof(frames));
+        if (frames < kMinBufferFrames || frames > kMaxBufferFrames) return kAudioHardwareBadPropertySizeError;
+        g.bufferFrames.store(frames);
+        return noErr;
+    }
+    return kAudioHardwareUnknownPropertyError;
+}
+
+
+OSStatus STDMETHODCALLTYPE StartIOImpl(AudioServerPlugInDriverRef, AudioObjectID, UInt32) {
+    if (g.ioClients.fetch_add(1) == 0) {
+        if (!g.shm.is_open()) g.shm.attach();
+        g.anchorSample = 0;
+        g.anchorHost = mach_absolute_time();
+        ++g.seed;
+    }
+    return noErr;
+}
+
+OSStatus STDMETHODCALLTYPE StopIOImpl(AudioServerPlugInDriverRef, AudioObjectID, UInt32) {
+    UInt32 count = g.ioClients.load();
+    while (count > 0 && !g.ioClients.compare_exchange_weak(count, count - 1)) {}
+    return noErr;
+}
+
+OSStatus STDMETHODCALLTYPE GetZeroTimeStampImpl(AudioServerPlugInDriverRef, AudioObjectID, UInt32,
+                                                Float64* sample_time, UInt64* host_time, UInt64* seed) {
+    if (!sample_time || !host_time || !seed) return kAudioHardwareIllegalOperationError;
+    const UInt64 now = mach_absolute_time();
+    const UInt64 elapsed = now - g.anchorHost;
+    mach_timebase_info_data_t timebase{};
+    mach_timebase_info(&timebase);
+    const long double ns = static_cast<long double>(elapsed) * timebase.numer / timebase.denom;
+    const Float64 frames = static_cast<Float64>(ns * kSampleRate / 1.0e9L);
+    const UInt64 periods = static_cast<UInt64>(frames / kZeroTimeStampPeriod);
+    *sample_time = g.anchorSample + periods * kZeroTimeStampPeriod;
+    const long double period_ns = static_cast<long double>(periods * kZeroTimeStampPeriod) * 1.0e9L / kSampleRate;
+    *host_time = g.anchorHost + static_cast<UInt64>(period_ns * timebase.denom / timebase.numer);
+    *seed = g.seed;
+    return noErr;
+}
+
+OSStatus STDMETHODCALLTYPE WillDoIOOperationImpl(AudioServerPlugInDriverRef, AudioObjectID,
+                                                 UInt32 /*client_id*/, UInt32 operation,
+                                                 Boolean* will_do, Boolean* in_place) {
+    if (!will_do || !in_place) return kAudioHardwareIllegalOperationError;
+    *will_do = operation == kAudioServerPlugInIOOperationReadInput ||
+               operation == kAudioServerPlugInIOOperationWriteMix;
+    *in_place = true;
+    return noErr;
+}
+
+OSStatus STDMETHODCALLTYPE BeginIOOperationImpl(AudioServerPlugInDriverRef, AudioObjectID, UInt32,
+                                                UInt32, UInt32,
+                                                const AudioServerPlugInIOCycleInfo*) { return noErr; }
+
+OSStatus STDMETHODCALLTYPE DoIOOperationImpl(AudioServerPlugInDriverRef, AudioObjectID,
+                                             AudioObjectID stream_id, UInt32 /*client_id*/,
+                                             UInt32 operation, UInt32 frames,
+                                             const AudioServerPlugInIOCycleInfo*,
+                                             void* main_buffer, void*) {
+    if (main_buffer == nullptr || frames == 0) return noErr;
+    const bool input = operation == kAudioServerPlugInIOOperationReadInput;
+    const bool output = operation == kAudioServerPlugInIOOperationWriteMix;
+    if (!input && !output) return noErr;
+
+    const UInt32 channels = input ? input_channels() : output_channels();
+    const size_t samples = static_cast<size_t>(frames) * channels;
+    if (input) {
+        if (stream_id != kStreamInID) { std::memset(main_buffer, 0, samples * sizeof(Float32)); return noErr; }
+        if (!g.shm.is_open()) g.shm.attach();
+        if (g.shm.is_open()) {
+            g.shm.read_rx(static_cast<float*>(main_buffer), frames);
+            g.shm.note_driver_heartbeat();
+        } else {
+            std::memset(main_buffer, 0, samples * sizeof(Float32));
+        }
+    } else {
+        if (stream_id != kStreamOutID) return noErr;
+        if (!g.shm.is_open()) g.shm.attach();
+        if (g.shm.is_open()) {
+            g.shm.write_tx(static_cast<const float*>(main_buffer), frames);
+            g.shm.note_driver_heartbeat();
+        }
+    }
+    return noErr;
+}
+
+OSStatus STDMETHODCALLTYPE EndIOOperationImpl(AudioServerPlugInDriverRef, AudioObjectID, UInt32,
+                                              UInt32, UInt32,
+                                              const AudioServerPlugInIOCycleInfo*) { return noErr; }
+
+} // namespace
