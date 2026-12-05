@@ -1,0 +1,119 @@
+#pragma once
+
+#include "dvs/net_socket.hpp"
+#include "dvs/ptp_clock.hpp"
+#include "dvs/rtp_audio.hpp"
+#include "dvs/sap_sdp.hpp"
+#include "dvs/shm_bridge.hpp"
+#include "dvs/types.hpp"
+
+#include <atomic>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace dvs {
+
+struct EngineStats {
+    uint64_t tx_packets = 0;
+    uint64_t tx_bytes = 0;
+    uint64_t rx_packets = 0;
+    uint64_t rx_sequence_lost = 0;
+    uint64_t tx_shm_underruns = 0;
+    uint64_t rx_shm_overruns = 0;
+    uint64_t late_ticks = 0;
+    PtpStatus ptp;
+};
+
+// Owns the network side of OpenDVS: 1 ms TX pacing, per-route RX listeners,
+// PTPv2 media clock, SAP announcements and the shared-memory audio bridge.
+class Aes67Engine {
+public:
+    Aes67Engine() = default;
+    ~Aes67Engine();
+    Aes67Engine(const Aes67Engine&) = delete;
+    Aes67Engine& operator=(const Aes67Engine&) = delete;
+
+    bool start(const EngineConfig& config, std::string* error = nullptr);
+    void stop();
+    bool running() const { return running_.load(); }
+
+    bool add_tx_flow(const TxFlowConfig& flow, std::string* error = nullptr);
+    bool add_rx_route(const RxRouteConfig& route, std::string* error = nullptr);
+
+    // Splits `channels` into AES67 flows of at most 8 channels (Brooklyn II / Dante limit).
+    static std::vector<TxFlowConfig> plan_tx_flows(uint16_t channels,
+                                                   const std::string& multicast_prefix = kDefaultTxMulticastPrefix);
+
+    // Auto-subscribe to AES67 streams discovered via SAP (Dante AES67 transmit flows).
+    // Each stream is mapped to the next free local RX channels.
+    void set_rx_follow(bool enabled) { rx_follow_.store(enabled); }
+    bool rx_follow() const { return rx_follow_.load(); }
+    std::vector<RxRouteConfig> rx_routes() const;
+    // Why discovered streams were not auto-subscribed (empty until --rx-follow sees traffic).
+    std::vector<std::string> rx_follow_notes() const;
+
+    void set_test_tone(bool enabled, uint16_t channel = 0);
+
+    EngineStats stats() const;
+    std::vector<Aes67StreamInfo> discovered_streams() const;
+    ShmBridge& shm() { return shm_; }
+
+private:
+    struct TxFlowState {
+        TxFlowConfig config;
+        Aes67StreamInfo info;
+        std::vector<float> scratch; // reused per-tick interleave buffer (no alloc in the IO loop)
+        uint16_t sequence = 0;
+        uint32_t ssrc = 0;
+    };
+
+    struct RxRouteState {
+        RxRouteConfig config;
+        NetSocket socket;
+        JitterBuffer jitter;
+        std::vector<float> scratch;
+        std::mutex mutex; // jitter buffer is written by the RX thread, read by the IO thread
+        uint16_t last_sequence = 0;
+        bool has_last_sequence = false;
+        std::thread thread;
+        std::atomic<bool> active{false};
+    };
+
+    void io_loop();
+    void rx_loop(RxRouteState* route);
+    void tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns);
+    void rx_tick(uint32_t frames);
+    bool spawn_rx_route(const RxRouteConfig& route, std::string* error = nullptr);
+    void follow_discovered_streams();
+    Aes67StreamInfo make_stream_info(const TxFlowConfig& flow) const;
+
+    EngineConfig config_;
+    ShmBridge shm_;
+    PtpClock ptp_;
+    std::atomic<bool> rx_follow_{false};
+    mutable std::mutex routes_mutex_;
+
+    mutable std::vector<std::string> follow_notes_;
+
+    SapSdpManager sap_;
+
+    NetSocket tx_socket_;
+    std::vector<TxFlowState> tx_flows_;
+    std::vector<RxRouteState*> rx_routes_;
+    uint16_t next_rx_local_ = 0;
+
+    std::atomic<bool> running_{false};
+    std::atomic<bool> test_tone_{false};
+    std::atomic<uint16_t> test_tone_channel_{0};
+    std::thread io_thread_;
+
+    mutable std::mutex stats_mutex_;
+    EngineStats stats_;
+    std::vector<float> tx_block_;
+    std::vector<float> rx_block_;
+    double tone_phase_ = 0.0;
+};
+
+} // namespace dvs
