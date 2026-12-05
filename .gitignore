@@ -1,0 +1,51 @@
+# macOS system files
+.DS_Store
+._*
+.AppleDouble
+.LSOverride
+
+# CMake / C++ build outputs
+/build/
+cmake-build-*/
+/out/
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.sys
+*.exe
+*.pdb
+*.ilk
+*.exp
+*.idb
+*.driver/
+
+# Bundled macOS app binaries & signatures (keep OpenDVS.app/Contents/Info.plist)
+apps/macos/OpenDVS.app/Contents/MacOS/
+apps/macos/OpenDVS.app/Contents/Resources/opendvs
+apps/macos/OpenDVS.app/Contents/_CodeSignature/
+
+# Visual Studio / WDK / Windows signing artifacts
+.vs/
+x64/
+ARM64/
+Debug/
+Release/
+*.user
+*.suo
+*.sln.docstates
+*.tlog
+*.log
+*.cer
+*.pfx
+*.cat
+
+# Editor / IDE files
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
