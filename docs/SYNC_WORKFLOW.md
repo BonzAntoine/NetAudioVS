@@ -16,6 +16,12 @@ cd /Users/louis/Documents/project/dvs
 chmod +x scripts/sync.sh
 ./scripts/sync.sh install-auto-pull 60
 ```
+
+> **Penting untuk macOS (`Operation not permitted` di `~/Documents`):**
+> Folder `~/Documents` dilindungi oleh privasi TCC macOS, sehingga background `launchd` (`/bin/bash` & `git`) akan ditolak (`Operation not permitted`) saat mengakses `~/Documents/project/dvs` kecuali kamu melakukan salah satu dari dua hal berikut:
+> 1. **Paling mudah:** Pindahkan folder repo keluar dari `~/Documents` (misalnya ke `~/Projects/dvs` atau `~/Developer/dvs`), lalu jalankan ulang `./scripts/sync.sh install-auto-pull 60`.
+> 2. **Atau:** Tambahkan `/bin/bash` dan `/usr/bin/git` ke **System Settings/Preferences → Security & Privacy → Privacy → Full Disk Access**.
+
 Cek log background jika perlu:
 ```bash
 tail -f /tmp/opendvs-gitsync.log
