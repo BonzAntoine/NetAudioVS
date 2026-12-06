@@ -49,6 +49,10 @@ public:
     bool is_active() const;
     bool has_input() const;
     bool has_output() const;
+    bool in_is_opendvs() const;
+    bool feedback_prevented() const;
+    std::string resolved_in_id() const;
+    std::string resolved_out_id() const;
 
     // Engine TX pull: reads interleaved float32 (`tx_channels` per frame) captured from WASAPI.
     uint32_t read_tx(float* out_interleaved, uint32_t frames);

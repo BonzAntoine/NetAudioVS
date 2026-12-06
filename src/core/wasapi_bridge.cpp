@@ -281,7 +281,10 @@ struct WasapiBridge::Impl {
     std::atomic<bool> running{false};
     bool has_in = false;
     bool has_out = false;
+    bool in_is_opendvs = false;
+    bool loopback_feedback_prevented = false;
     std::string in_device_id;
+    std::string in_device_name;
     std::string out_device_id;
 
     FloatRing tx_ring;
@@ -531,6 +534,9 @@ bool WasapiBridge::start(const WasapiConfig& config, std::string* error) {
             return false;
         }
         p->in_device_id = get_device_id(dev);
+        p->in_device_name = get_device_name(dev);
+        const std::string lowName = tolower_ascii(p->in_device_name);
+        p->in_is_opendvs = (lowName.find("opendvs") != std::string::npos);
         dev->Release();
         p->has_in = true;
         p->tx_ring.init(capFrames, config.tx_channels);
@@ -546,8 +552,15 @@ bool WasapiBridge::start(const WasapiConfig& config, std::string* error) {
         }
         p->out_device_id = get_device_id(dev);
         dev->Release();
-        p->has_out = true;
-        p->rx_ring.init(capFrames, config.rx_channels);
+        if (config.in_loopback && p->has_in && !p->in_device_id.empty() && p->in_device_id == p->out_device_id) {
+            // Routing AES67 RX into the same playback device captured via Loopback creates a feedback loop.
+            p->out_device_id.clear();
+            p->has_out = false;
+            p->loopback_feedback_prevented = true;
+        } else {
+            p->has_out = true;
+            p->rx_ring.init(capFrames, config.rx_channels);
+        }
     }
     en->Release();
 
@@ -570,6 +583,10 @@ void WasapiBridge::stop() {
 bool WasapiBridge::is_active() const { return impl_ != nullptr && impl_->running.load(); }
 bool WasapiBridge::has_input() const { return impl_ != nullptr && impl_->has_in; }
 bool WasapiBridge::has_output() const { return impl_ != nullptr && impl_->has_out; }
+bool WasapiBridge::in_is_opendvs() const { return impl_ != nullptr && impl_->in_is_opendvs; }
+bool WasapiBridge::feedback_prevented() const { return impl_ != nullptr && impl_->loopback_feedback_prevented; }
+std::string WasapiBridge::resolved_in_id() const { return impl_ ? impl_->in_device_id : std::string{}; }
+std::string WasapiBridge::resolved_out_id() const { return impl_ ? impl_->out_device_id : std::string{}; }
 
 uint32_t WasapiBridge::read_tx(float* out_interleaved, uint32_t frames) {
     if (!impl_ || !impl_->has_in) return 0;
@@ -593,6 +610,10 @@ void WasapiBridge::stop() {}
 bool WasapiBridge::is_active() const { return false; }
 bool WasapiBridge::has_input() const { return false; }
 bool WasapiBridge::has_output() const { return false; }
+bool WasapiBridge::in_is_opendvs() const { return false; }
+bool WasapiBridge::feedback_prevented() const { return false; }
+std::string WasapiBridge::resolved_in_id() const { return {}; }
+std::string WasapiBridge::resolved_out_id() const { return {}; }
 uint32_t WasapiBridge::read_tx(float*, uint32_t) { return 0; }
 void WasapiBridge::write_rx(const float*, uint32_t) {}
 

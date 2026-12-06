@@ -5,6 +5,8 @@ Semua perubahan penting pada proyek **OpenDVS** dicatat di dokumen ini.
 ## [0.2.1] - 2026-12-07
 
 ### Fixed
+- `drivers/macos_hal/OpenDVSPlugIn.cpp`: Menyimpan channel count terakhir yang dinegosiasikan CoreAudio (`negotiatedInCh`/`negotiatedOutCh`), melakukan re-attach `ShmBridge` saat `StartIO`, melakukan remapping frame antar-channel bila jumlah channel SHM daemon berbeda dari format CoreAudio yang di-cache (mencegah *stride corruption* dan noise/clipping saat memakai `2x2` di atas cache `16ch`), serta men-zero-fill buffer penuh ketika SHM belum aktif.
+- `include/dvs/wasapi_bridge.hpp`, `src/core/wasapi_bridge.cpp`, & `src/core/aes67_engine.cpp`: Mencegah *double-capture* `+6 dB` (clipping) ketika `WASAPI In Loopback` menangkap perangkat `OpenDVS Virtual Audio` bersamaan dengan `WDM WaveRT`, serta menonaktifkan `WASAPI Out` otomatis dengan pesan diagnostik bila endpoint-nya sama persis dengan `WASAPI In Loopback` (mencegah positive feedback loop RX→TX).
 - Memindahkan `#include "dvs/wdm_ioctl.hpp"` dan helper Q31 di `src/core/wdm_bridge.cpp` ke dalam `#ifdef _WIN32` agar build macOS tidak gagal mencari `<windows.h>`.
 - Membungkus `WasapiBridge::Impl* impl_` di `include/dvs/wasapi_bridge.hpp` dan `src/core/wasapi_bridge.cpp` dengan `#ifdef _WIN32` untuk menghilangkan compiler warning `-Wunused-private-field` di macOS.
 

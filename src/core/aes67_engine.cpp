@@ -177,6 +177,14 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
             NetSocket::shutdown_networking();
             return false;
         }
+        if (wasapi_.feedback_prevented()) {
+            std::printf("  Note: WASAPI Out disabled (matches WASAPI In Loopback; avoids feedback)\n");
+            std::fflush(stdout);
+        }
+        if (wdm_.is_open() && wc.in_loopback && wasapi_.in_is_opendvs()) {
+            std::printf("  Note: WASAPI In Loopback on OpenDVS ignored while WDM WaveRT is active (avoids +6 dB double-sum)\n");
+            std::fflush(stdout);
+        }
     }
     for (auto& flow : tx_flows_) {
         flow.scratch.assign(static_cast<size_t>(frames) * flow.config.channel_count, 0.0f);
@@ -475,7 +483,8 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
             mix_tx(wdm_tx_block_.data(), wdm_got, got);
         }
         uint32_t wasapi_got = 0;
-        if (wasapi_.has_input()) {
+        const bool skip_wasapi_dup = wdm_.is_open() && config_.wasapi_in_loopback && wasapi_.in_is_opendvs();
+        if (wasapi_.has_input() && !skip_wasapi_dup) {
             wasapi_got = wasapi_.read_tx(wasapi_tx_block_.data(), frames);
             mix_tx(wasapi_tx_block_.data(), wasapi_got, std::max(got, wdm_got));
         }

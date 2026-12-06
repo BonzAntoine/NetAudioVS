@@ -6,8 +6,10 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <mach/mach_time.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <vector>
 
 #include "dvs/shm_bridge.hpp"
 
@@ -28,6 +30,10 @@ struct State {
     dvs::ShmBridge shm;
     std::atomic<UInt32> ioClients{0};
     std::atomic<UInt32> bufferFrames{kZeroTimeStampPeriod};
+    std::atomic<UInt32> negotiatedInCh{kDefaultChannels};
+    std::atomic<UInt32> negotiatedOutCh{kDefaultChannels};
+    std::vector<float> rxScratch;
+    std::vector<float> txScratch;
     Float64 anchorSample = 0;
     UInt64 anchorHost = 0;
     UInt64 seed = 1;
@@ -168,6 +174,10 @@ Desc describe(AudioObjectID obj, const AudioObjectPropertyAddress& a) {
         if (s == kAudioDevicePropertyStreamConfiguration) {
             static AudioBufferList list;
             const UInt32 ch = channels_for_scope(scope);
+            if (g.ioClients.load(std::memory_order_relaxed) == 0) {
+                if (scope == kAudioObjectPropertyScopeInput) g.negotiatedInCh.store(ch, std::memory_order_relaxed);
+                else if (scope == kAudioObjectPropertyScopeOutput) g.negotiatedOutCh.store(ch, std::memory_order_relaxed);
+            }
             list.mNumberBuffers = 1; list.mBuffers[0].mNumberChannels = ch;
             list.mBuffers[0].mDataByteSize = ch * sizeof(Float32) * g.bufferFrames.load();
             list.mBuffers[0].mData = nullptr; return raw(sizeof(list), &list);
@@ -193,7 +203,12 @@ Desc describe(AudioObjectID obj, const AudioObjectPropertyAddress& a) {
             static const UInt32 v = 0; return raw(sizeof(v), &v);
         }
         if (s == kAudioStreamPropertyVirtualFormat || s == kAudioStreamPropertyPhysicalFormat) {
-            static AudioStreamBasicDescription f; fill_asbd(f, in ? input_channels() : output_channels());
+            const UInt32 ch = in ? input_channels() : output_channels();
+            if (g.ioClients.load(std::memory_order_relaxed) == 0) {
+                if (in) g.negotiatedInCh.store(ch, std::memory_order_relaxed);
+                else g.negotiatedOutCh.store(ch, std::memory_order_relaxed);
+            }
+            static AudioStreamBasicDescription f; fill_asbd(f, ch);
             return raw(sizeof(f), &f);
         }
         if (s == kAudioStreamPropertyAvailableVirtualFormats || s == kAudioStreamPropertyAvailablePhysicalFormats) {
@@ -308,8 +323,12 @@ ULONG STDMETHODCALLTYPE AddRefImpl(void*) { return 1; }
 ULONG STDMETHODCALLTYPE ReleaseImpl(void*) { return 1; }
 
 OSStatus STDMETHODCALLTYPE InitializeImpl(AudioServerPlugInDriverRef, AudioServerPlugInHostRef) {
+    g.rxScratch.assign(static_cast<size_t>(kMaxBufferFrames) * dvs::kMaxChannels, 0.0f);
+    g.txScratch.assign(static_cast<size_t>(kMaxBufferFrames) * dvs::kMaxChannels, 0.0f);
     // The daemon may not be running yet; attach() failing just means silence until it is.
     g.shm.attach();
+    g.negotiatedInCh.store(input_channels(), std::memory_order_relaxed);
+    g.negotiatedOutCh.store(output_channels(), std::memory_order_relaxed);
     return noErr;
 }
 
@@ -417,7 +436,8 @@ OSStatus STDMETHODCALLTYPE SetPropertyDataImpl(AudioServerPlugInDriverRef, Audio
 
 OSStatus STDMETHODCALLTYPE StartIOImpl(AudioServerPlugInDriverRef, AudioObjectID, UInt32) {
     if (g.ioClients.fetch_add(1) == 0) {
-        if (!g.shm.is_open()) g.shm.attach();
+        // Re-attach on IO start so restarting the daemon never leaves us on an unlinked mmap.
+        g.shm.attach();
         g.anchorSample = 0;
         g.anchorHost = mach_absolute_time();
         ++g.seed;
@@ -472,13 +492,33 @@ OSStatus STDMETHODCALLTYPE DoIOOperationImpl(AudioServerPlugInDriverRef, AudioOb
     const bool output = operation == kAudioServerPlugInIOOperationWriteMix;
     if (!input && !output) return noErr;
 
-    const UInt32 channels = input ? input_channels() : output_channels();
+    const UInt32 hostCh = input
+        ? g.negotiatedInCh.load(std::memory_order_relaxed)
+        : g.negotiatedOutCh.load(std::memory_order_relaxed);
+    const UInt32 channels = hostCh ? hostCh : (input ? input_channels() : output_channels());
     const size_t samples = static_cast<size_t>(frames) * channels;
     if (input) {
         if (stream_id != kStreamInID) { std::memset(main_buffer, 0, samples * sizeof(Float32)); return noErr; }
         if (!g.shm.is_open()) g.shm.attach();
         if (g.shm.is_open()) {
-            g.shm.read_rx(static_cast<float*>(main_buffer), frames);
+            const UInt32 shmCh = g.shm.rx_channels();
+            if (shmCh == channels) {
+                g.shm.read_rx(static_cast<float*>(main_buffer), frames);
+            } else if (shmCh > 0 && shmCh <= dvs::kMaxChannels && !g.rxScratch.empty()) {
+                const UInt32 safeFrames = std::min<UInt32>(frames, kMaxBufferFrames);
+                g.shm.read_rx(g.rxScratch.data(), safeFrames);
+                auto* out = static_cast<float*>(main_buffer);
+                std::memset(out, 0, samples * sizeof(Float32));
+                const UInt32 copyCh = std::min(shmCh, channels);
+                for (UInt32 f = 0; f < safeFrames; ++f) {
+                    for (UInt32 c = 0; c < copyCh; ++c) {
+                        out[static_cast<size_t>(f) * channels + c] =
+                            g.rxScratch[static_cast<size_t>(f) * shmCh + c];
+                    }
+                }
+            } else {
+                std::memset(main_buffer, 0, samples * sizeof(Float32));
+            }
             g.shm.note_driver_heartbeat();
         } else {
             std::memset(main_buffer, 0, samples * sizeof(Float32));
@@ -487,7 +527,22 @@ OSStatus STDMETHODCALLTYPE DoIOOperationImpl(AudioServerPlugInDriverRef, AudioOb
         if (stream_id != kStreamOutID) return noErr;
         if (!g.shm.is_open()) g.shm.attach();
         if (g.shm.is_open()) {
-            g.shm.write_tx(static_cast<const float*>(main_buffer), frames);
+            const UInt32 shmCh = g.shm.tx_channels();
+            if (shmCh == channels) {
+                g.shm.write_tx(static_cast<const float*>(main_buffer), frames);
+            } else if (shmCh > 0 && shmCh <= dvs::kMaxChannels && !g.txScratch.empty()) {
+                const UInt32 safeFrames = std::min<UInt32>(frames, kMaxBufferFrames);
+                const auto* in = static_cast<const float*>(main_buffer);
+                std::fill_n(g.txScratch.data(), static_cast<size_t>(safeFrames) * shmCh, 0.0f);
+                const UInt32 copyCh = std::min(shmCh, channels);
+                for (UInt32 f = 0; f < safeFrames; ++f) {
+                    for (UInt32 c = 0; c < copyCh; ++c) {
+                        g.txScratch[static_cast<size_t>(f) * shmCh + c] =
+                            in[static_cast<size_t>(f) * channels + c];
+                    }
+                }
+                g.shm.write_tx(g.txScratch.data(), safeFrames);
+            }
             g.shm.note_driver_heartbeat();
         }
     }
@@ -499,4 +554,3 @@ OSStatus STDMETHODCALLTYPE EndIOOperationImpl(AudioServerPlugInDriverRef, AudioO
                                               const AudioServerPlugInIOCycleInfo*) { return noErr; }
 
 } // namespace
-
