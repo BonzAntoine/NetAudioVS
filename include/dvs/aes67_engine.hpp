@@ -50,6 +50,9 @@ public:
                                                    const std::string& multicast_prefix = kDefaultTxMulticastPrefix);
     // Updates `last_seq` / `has_last` and returns missing packet count (ignoring out-of-order / resets).
     static uint64_t track_rx_sequence(uint16_t& last_seq, bool& has_last, uint16_t seq);
+    // Advances continuous TX RTP timestamp by `frames` samples, resyncing only on >50 ms jumps.
+    static uint32_t next_tx_timestamp(uint32_t& tx_ts, bool& has_ts, uint64_t ptp_ns, uint32_t sample_rate,
+                                      uint32_t frames);
 
     // Auto-subscribe to AES67 streams discovered via SAP (Dante AES67 transmit flows).
     // Each stream is mapped to the next free local RX channels.
@@ -126,6 +129,8 @@ private:
     std::vector<float> wasapi_tx_block_;
     std::vector<float> rx_block_;
     double tone_phase_ = 0.0;
+    uint32_t tx_rtp_ts_ = 0;
+    bool has_tx_rtp_ts_ = false;
 };
 
 } // namespace dvs

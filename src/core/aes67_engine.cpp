@@ -85,6 +85,27 @@ uint64_t Aes67Engine::track_rx_sequence(uint16_t& last_seq, bool& has_last, uint
     return 0;
 }
 
+uint32_t Aes67Engine::next_tx_timestamp(uint32_t& tx_ts, bool& has_ts, uint64_t ptp_ns,
+                                          uint32_t sample_rate, uint32_t frames) {
+    const uint32_t ptp_ts = PtpClock::ptp_ns_to_rtp_timestamp(ptp_ns, sample_rate);
+    if (!has_ts) {
+        tx_ts = ptp_ts;
+        has_ts = true;
+    } else {
+        // Phase-lock monotonically to the sample count (+frames per tick) so OS sleep jitter
+        // never makes RX JitterBuffer stuff silence gaps or drop catch-up packets. Resync only
+        // on real clock step discontinuities (> 50 ms).
+        const int32_t drift = static_cast<int32_t>(ptp_ts - tx_ts);
+        const int32_t max_drift = static_cast<int32_t>(std::max<uint32_t>(1, sample_rate / 20));
+        if (drift > max_drift || drift < -max_drift) {
+            tx_ts = ptp_ts;
+        }
+    }
+    const uint32_t current = tx_ts;
+    tx_ts += frames;
+    return current;
+}
+
 std::vector<TxFlowConfig> Aes67Engine::plan_tx_flows(uint16_t channels,
                                                      const std::string& multicast_prefix) {
     std::vector<TxFlowConfig> flows;
@@ -152,6 +173,8 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
     test_tone_.store(config_.test_tone_enabled);
     test_tone_channel_.store(config_.test_tone_channel);
     tone_phase_ = 0.0;
+    has_tx_rtp_ts_ = false;
+    tx_rtp_ts_ = 0;
 
     const uint32_t frames = std::max<uint32_t>(1, config_.sample_rate / 1000);
     tx_block_.assign(static_cast<size_t>(frames) * config_.tx_channels, 0.0f);
@@ -415,9 +438,15 @@ Aes67StreamInfo Aes67Engine::make_stream_info(const TxFlowConfig& flow) const {
 
 void Aes67Engine::io_loop() {
 #ifdef _WIN32
-    // Default Windows timer resolution is ~15.6 ms; request 1 ms for AES67 packet pacing.
+    // Default Windows timer resolution is ~15.6 ms; request 1 ms and prefer the Win10
+    // high-resolution waitable timer so 1 ms AES67 pacing avoids ~2 ms STL sleep_until overshoots.
     ::timeBeginPeriod(1);
     ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+  #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+    HANDLE hi_res_timer = ::CreateWaitableTimerExW(
+        nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 #endif
     const uint32_t frames = std::max<uint32_t>(1, config_.sample_rate / 1000);
     const auto period = std::chrono::microseconds(1000);
@@ -426,7 +455,26 @@ void Aes67Engine::io_loop() {
 
     while (running_.load()) {
         next += period;
+#ifdef _WIN32
+        if (hi_res_timer != nullptr) {
+            const auto now = std::chrono::steady_clock::now();
+            if (next > now) {
+                const auto wait_ns =
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(next - now).count();
+                if (wait_ns > 100) {
+                    LARGE_INTEGER due{};
+                    due.QuadPart = -(wait_ns / 100);
+                    if (::SetWaitableTimer(hi_res_timer, &due, 0, nullptr, nullptr, FALSE)) {
+                        ::WaitForSingleObject(hi_res_timer, 50);
+                    }
+                }
+            }
+        } else {
+            std::this_thread::sleep_until(next);
+        }
+#else
         std::this_thread::sleep_until(next);
+#endif
         if (!running_.load()) break;
 
         const uint64_t ptp_ns = ptp_.current_ptp_ns();
@@ -445,6 +493,7 @@ void Aes67Engine::io_loop() {
         if (!wdm_.is_open() && (tick % 1000) == 0) wdm_.open();
     }
 #ifdef _WIN32
+    if (hi_res_timer != nullptr) ::CloseHandle(hi_res_timer);
     ::timeEndPeriod(1);
 #endif
 }
@@ -496,7 +545,8 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
     }
 
     if (tx_flows_.empty()) return;
-    const uint32_t timestamp = PtpClock::ptp_ns_to_rtp_timestamp(ptp_ns, config_.sample_rate);
+    const uint32_t timestamp = next_tx_timestamp(tx_rtp_ts_, has_tx_rtp_ts_, ptp_ns,
+                                                 config_.sample_rate, frames);
 
     for (auto& flow : tx_flows_) {
         const uint16_t count = flow.config.channel_count;

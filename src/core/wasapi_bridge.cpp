@@ -159,13 +159,17 @@ struct FloatRing {
     std::vector<float> buf;
     uint16_t channels = 2;
     uint32_t capacity = 0;
+    uint32_t prime_frames = 0;
+    bool primed = true;
     uint64_t write_pos = 0;
     uint64_t read_pos = 0;
 
-    void init(uint32_t capFrames, uint16_t ch) {
+    void init(uint32_t capFrames, uint16_t ch, uint32_t primeFrames = 0) {
         std::lock_guard<std::mutex> lk(mu);
         channels = ch;
         capacity = capFrames;
+        prime_frames = primeFrames;
+        primed = (primeFrames == 0);
         buf.assign(static_cast<size_t>(capFrames) * ch, 0.0f);
         write_pos = 0;
         read_pos = 0;
@@ -188,11 +192,18 @@ struct FloatRing {
             }
             ++write_pos;
         }
+        if (!primed && (write_pos - read_pos) >= prime_frames) {
+            primed = true;
+        }
     }
 
     uint32_t pull(float* dst, uint32_t frames, uint16_t dstChannels) {
         if (!dst || frames == 0 || dstChannels == 0) return 0;
         std::lock_guard<std::mutex> lk(mu);
+        if (!primed) {
+            std::fill_n(dst, static_cast<size_t>(frames) * dstChannels, 0.0f);
+            return 0;
+        }
         const uint64_t buffered = write_pos - read_pos;
         const uint32_t avail = static_cast<uint32_t>(std::min<uint64_t>(buffered, frames));
         const uint16_t copyCh = std::min(channels, dstChannels);
@@ -208,6 +219,7 @@ struct FloatRing {
         if (avail < frames) {
             std::fill_n(dst + static_cast<size_t>(avail) * dstChannels,
                         static_cast<size_t>(frames - avail) * dstChannels, 0.0f);
+            if (avail == 0 && prime_frames > 0) primed = false;
         }
         return avail;
     }
@@ -539,7 +551,9 @@ bool WasapiBridge::start(const WasapiConfig& config, std::string* error) {
         p->in_is_opendvs = (lowName.find("opendvs") != std::string::npos);
         dev->Release();
         p->has_in = true;
-        p->tx_ring.init(capFrames, config.tx_channels);
+        // Shared-mode WASAPI delivers ~10 ms (480 frame) quanta; prime past 1 quantum so 1 ms
+        // AES67 TX ticks always have cushion and never hit empty at the 10 ms boundary.
+        p->tx_ring.init(capFrames, config.tx_channels, config.sample_rate / 100 + 1);
     }
 
     if (!config.out_device.empty()) {

@@ -377,6 +377,48 @@ void test_rx_sequence_tracking() {
     CHECK(last == 40000);
 }
 
+void test_tx_timestamp_progression() {
+    using dvs::Aes67Engine;
+    using dvs::PtpClock;
+    uint32_t tx_ts = 0;
+    bool has = false;
+    const uint64_t t0 = 1700000000ULL * 1000000000ULL;
+
+    const uint32_t ts0 = Aes67Engine::next_tx_timestamp(tx_ts, has, t0, 48000, 48);
+    CHECK(has);
+    CHECK(ts0 == PtpClock::ptp_ns_to_rtp_timestamp(t0, 48000));
+
+    // Simulate Windows OS scheduler waking up at +1.9 ms, then +0.1 ms catch-up:
+    // TX RTP timestamp must advance strictly by +48 per packet so JitterBuffer never gaps/drops.
+    const uint32_t ts1 = Aes67Engine::next_tx_timestamp(tx_ts, has, t0 + 1900000ULL, 48000, 48);
+    const uint32_t ts2 = Aes67Engine::next_tx_timestamp(tx_ts, has, t0 + 2000000ULL, 48000, 48);
+    CHECK(ts1 == ts0 + 48);
+    CHECK(ts2 == ts0 + 96);
+
+    // Feed through JitterBuffer and verify zero silence gaps / zero underruns across 8 ticks.
+    dvs::JitterBuffer jb;
+    jb.configure(1, 48000, 4);
+    float pkt[48];
+    for (int i = 0; i < 48; ++i) pkt[i] = 0.5f;
+    for (int tick = 0; tick < 8; ++tick) {
+        const uint64_t jitter_ns = t0 + static_cast<uint64_t>(tick) * 1000000ULL +
+                                   ((tick % 2 == 1) ? 900000ULL : 0ULL);
+        const uint32_t ts = Aes67Engine::next_tx_timestamp(tx_ts, has, jitter_ns, 48000, 48);
+        jb.push_packet(ts, pkt, 48);
+    }
+    CHECK(jb.buffered_frames() == 384);
+    float out[48]{};
+    for (int tick = 0; tick < 4; ++tick) {
+        CHECK(jb.pull_frames(out, 48));
+        for (int i = 0; i < 48; ++i) CHECK_NEAR(out[i], 0.5f, 1e-6);
+    }
+
+    // Real PTP step > 50 ms must resync cleanly.
+    const uint64_t t_jump = t0 + 500000000ULL;
+    const uint32_t ts_jump = Aes67Engine::next_tx_timestamp(tx_ts, has, t_jump, 48000, 48);
+    CHECK(ts_jump == PtpClock::ptp_ns_to_rtp_timestamp(t_jump, 48000));
+}
+
 void test_ptp_leader_fallback() {
     dvs::NetSocket::init_networking();
     dvs::PtpClock ptp;
@@ -413,6 +455,7 @@ int main() {
     test_shm_bridge();
     test_plan_tx_flows();
     test_rx_sequence_tracking();
+    test_tx_timestamp_progression();
     test_ptp_leader_fallback();
 
     if (g_failures != 0) {
