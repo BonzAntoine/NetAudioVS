@@ -7,6 +7,12 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
+    # The HAL plug-in is loaded inside coreaudiod's driver-service process, which on Apple
+    # Silicon is arm64 only. A thin x86_64 plug-in therefore cannot be loaded there, so build
+    # both slices by default (Rosetta does not translate a dylib into an arm64 process).
+    if(NOT CMAKE_OSX_ARCHITECTURES)
+        set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "Target architectures" FORCE)
+    endif()
 endif()
 
 option(OPENDVS_BUILD_TESTS "Build unit tests" ON)

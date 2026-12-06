@@ -124,6 +124,14 @@ void test_sdp_roundtrip() {
     CHECK(sdp.find("a=clock-domain:PTPv2 0") != std::string::npos);
     CHECK(sdp.find("a=rtpmap:96 L24/48000/8") != std::string::npos);
     CHECK(sdp.find("a=ptime:1") != std::string::npos);
+    auto named_stream = stream;
+    named_stream.session_name = "My Studio DVS";
+    const auto named_sdp = SapSdpManager::build_sdp(named_stream, 1001);
+    CHECK(named_sdp.find("s=My Studio DVS") != std::string::npos);
+    dvs::Aes67StreamInfo named_parsed;
+    CHECK(SapSdpManager::parse_sdp(named_sdp, named_parsed));
+    CHECK(named_parsed.session_name == "My Studio DVS");
+
     CHECK(sdp.find("c=IN IP4 239.69.10.1/32") != std::string::npos);
 
     dvs::Aes67StreamInfo parsed;

@@ -11,11 +11,31 @@ if [[ ! -x "$build_dir/opendvs" ]]; then
     exit 1
 fi
 
-swiftc -O -parse-as-library \
-    -framework SwiftUI -framework AppKit \
-    -o "$app/Contents/MacOS/OpenDVS" "$here/main.swift"
+# Keep the UI slice in step with the universal CMake daemon/driver build.
+archs="$(lipo -archs "$build_dir/opendvs")"
+
+slices=()
+for arch in $archs; do
+    case "$arch" in
+        x86_64) target="x86_64-apple-macos12.0" ;;
+        arm64)  target="arm64-apple-macos12.0" ;;
+        *) continue ;;
+    esac
+    out="$app/Contents/MacOS/OpenDVS-$arch"
+    swiftc -O -parse-as-library -target "$target" \
+        -framework SwiftUI -framework AppKit \
+        -o "$out" "$here/main.swift"
+    slices+=("$out")
+done
+
+if [[ ${#slices[@]} -eq 0 ]]; then
+    echo "error: could not determine architecture from $build_dir/opendvs" >&2
+    exit 1
+fi
+lipo -create "${slices[@]}" -output "$app/Contents/MacOS/OpenDVS"
+rm -f "${slices[@]}"
 
 cp "$build_dir/opendvs" "$app/Contents/Resources/opendvs"
 codesign --force --sign - "$app" >/dev/null 2>&1 || true
-echo "Built $app"
+echo "Built $app ($(lipo -archs "$app/Contents/MacOS/OpenDVS"))"
 echo "Run with: open '$app'"

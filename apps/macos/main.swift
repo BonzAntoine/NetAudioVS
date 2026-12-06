@@ -18,6 +18,7 @@ final class Daemon: ObservableObject {
     @Published var latency = 4
     @Published var tone = false
     @Published var rxFollow = true
+    @Published var deviceName = "OpenDVS-Church"
 
     @Published var running = false
     @Published var status = "Idle"
@@ -67,8 +68,10 @@ final class Daemon: ObservableObject {
 
     func start() {
         guard !running, !selected.isEmpty else { return }
+        let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
         var args = ["run", "--iface", selected, "--tx", "\(txChannels)", "--rx", "\(rxChannels)",
                     "--latency", "\(latency)"]
+        if !name.isEmpty { args += ["--name", name] }
         if tone { args.append("--tone") }
         if rxFollow { args.append("--rx-follow") }
         let p = Process()
@@ -189,11 +192,18 @@ struct PanelView: View {
     private var deviceSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             label("DEVICE", icon: "desktopcomputer")
-            box {
-                Text("Virtual soundcard").foregroundColor(.secondary)
+            HStack {
+                Text("Device name").foregroundColor(.secondary)
                 Spacer()
-                Text("OpenDVS").fontWeight(.medium)
+                TextField("OpenDVS-Church", text: $daemon.deviceName)
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 260)
+                    .disabled(daemon.running)
             }
+            .padding(12)
+            .background(raised, in: RoundedRectangle(cornerRadius: 7))
+            Text("Shown as sender name in Dante Controller. Changes apply after Stop/Start.")
+                .font(.caption).foregroundColor(.secondary)
         }
     }
 

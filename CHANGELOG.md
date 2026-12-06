@@ -2,6 +2,20 @@
 
 Semua perubahan penting pada proyek **OpenDVS** dicatat di dokumen ini.
 
+## [0.1.1] - 2026-12-06
+
+### Added
+- **Universal Binary macOS (`x86_64;arm64`):**
+  - `CMakeLists.txt` kini mengatur `CMAKE_OSX_ARCHITECTURES="x86_64;arm64"` secara default pada macOS agar HAL plug-in (`OpenDVS.driver`) memiliki slice `arm64` yang dibutuhkan proses driver-service `coreaudiod` di Apple Silicon sekaligus slice `x86_64` untuk Intel Mac.
+  - `apps/macos/build_app.sh` otomatis mendeteksi arsitektur dari binary `opendvs` via `lipo -archs`, mengkompilasi slice SwiftUI untuk setiap arsitektur, lalu menggabungkannya dengan `lipo -create`.
+- **Konfigurasi Device Name di SwiftUI App:**
+  - `apps/macos/main.swift` menambahkan input `Device name` (default `"OpenDVS-Church"`) pada bagian Device yang diteruskan melalui flag `--name` saat menjalankan `opendvs run`, sehingga nama pengirim di Dante Controller bisa disesuaikan langsung dari UI.
+- **Test Coverage:**
+  - `tests/test_aes67.cpp` menambahkan pengujian roundtrip nama session/device kustom (`"My Studio DVS"`) pada `SapSdpManager::build_sdp` dan `parse_sdp`.
+
+### Changed
+- `README.md` diperbarui untuk menjelaskan build universal binary (`x86_64` + `arm64`), alasan kebutuhan slice `arm64` di Apple Silicon, serta penyederhanaan perintah `install_macos_driver.sh` dan `build_app.sh`.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added

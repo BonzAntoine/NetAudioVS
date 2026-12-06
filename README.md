@@ -67,8 +67,9 @@ Lihat detail lengkap di [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md).
   - [`apps/macos/main.swift`](apps/macos/main.swift) — SwiftUI control panel
 
 - **Build + test (macOS 12.7.6):** `cmake -S . -B build -DOPENDVS_BUILD_MACOS_DRIVER=ON`, `cmake --build build`, `ctest --test-dir build --output-on-failure` — 2/2 lulus; plugin build & audio I/O diuji in-process.
-- **Install HAL system-wide** perlu `sudo`: `sudo ./drivers/macos_hal/install_macos_driver.sh /tmp/dvsfinal/OpenDVS.driver`. Setelah itu OpenDVS seharusnya muncul di Audio MIDI Setup; install/load aktual belum diverifikasi.
-- UI dibuild dengan `./apps/macos/build_app.sh /tmp/dvsfinal`, lalu `open apps/macos/OpenDVS.app`.
+- **Arsitektur:** build menghasilkan universal binary (`x86_64` + `arm64`) untuk driver, daemon, dan app UI. Di M Series, HAL plug-in **harus** punya slice `arm64` — proses driver-service milik `coreaudiod` di Apple Silicon hanya arm64, dan Rosetta tidak menerjemahkan dylib ke dalam proses arm64.
+- **Install HAL system-wide** perlu `sudo`: `sudo ./drivers/macos_hal/install_macos_driver.sh`. Setelah itu OpenDVS seharusnya muncul di Audio MIDI Setup; install/load aktual belum diverifikasi.
+- UI dibuild dengan `./apps/macos/build_app.sh`, lalu `open apps/macos/OpenDVS.app`.
 
 
 - **Tahap berikutnya (belum dibuat):**
