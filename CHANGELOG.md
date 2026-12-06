@@ -2,6 +2,12 @@
 
 Semua perubahan penting pada proyek **OpenDVS** dicatat di dokumen ini.
 
+## [0.2.1] - 2026-12-07
+
+### Fixed
+- Memindahkan `#include "dvs/wdm_ioctl.hpp"` dan helper Q31 di `src/core/wdm_bridge.cpp` ke dalam `#ifdef _WIN32` agar build macOS tidak gagal mencari `<windows.h>`.
+- Membungkus `WasapiBridge::Impl* impl_` di `include/dvs/wasapi_bridge.hpp` dan `src/core/wasapi_bridge.cpp` dengan `#ifdef _WIN32` untuk menghilangkan compiler warning `-Wunused-private-field` di macOS.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

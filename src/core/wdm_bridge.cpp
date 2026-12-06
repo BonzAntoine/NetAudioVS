@@ -1,4 +1,6 @@
 #include "dvs/wdm_bridge.hpp"
+
+#ifdef _WIN32
 #include "dvs/wdm_ioctl.hpp"
 
 #include <algorithm>
@@ -22,8 +24,6 @@ inline float q31_to_float(int32_t v) {
 } // namespace
 
 WdmBridge::~WdmBridge() { close(); }
-
-#ifdef _WIN32
 
 bool WdmBridge::open() {
     if (handle_ != nullptr) return true;
@@ -132,6 +132,9 @@ bool WdmBridge::exchange(const float* rx_interleaved,
 
 #else
 
+namespace dvs {
+
+WdmBridge::~WdmBridge() { close(); }
 bool WdmBridge::open() { return false; }
 void WdmBridge::close() {}
 bool WdmBridge::exchange(const float*, uint32_t, uint16_t, float*, uint32_t, uint16_t,

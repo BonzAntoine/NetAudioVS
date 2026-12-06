@@ -56,8 +56,10 @@ public:
     void write_rx(const float* in_interleaved, uint32_t frames);
 
 private:
+#ifdef _WIN32
     struct Impl;
     Impl* impl_ = nullptr;
+#endif
 };
 
 } // namespace dvs

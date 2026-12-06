@@ -583,7 +583,6 @@ void WasapiBridge::write_rx(const float* in_interleaved, uint32_t frames) {
 
 #else
 
-struct WasapiBridge::Impl {};
 WasapiBridge::~WasapiBridge() = default;
 std::vector<WasapiDeviceInfo> WasapiBridge::list_devices() { return {}; }
 bool WasapiBridge::start(const WasapiConfig&, std::string* error) {
