@@ -12,9 +12,11 @@ Semua perubahan penting pada proyek **OpenDVS** dicatat di dokumen ini.
   - `apps/macos/main.swift` menambahkan input `Device name` (default `"OpenDVS-Church"`) pada bagian Device yang diteruskan melalui flag `--name` saat menjalankan `opendvs run`, sehingga nama pengirim di Dante Controller bisa disesuaikan langsung dari UI.
 - **Test Coverage:**
   - `tests/test_aes67.cpp` menambahkan pengujian roundtrip nama session/device kustom (`"My Studio DVS"`) pada `SapSdpManager::build_sdp` dan `parse_sdp`.
+- **RX auto-follow diagnostics:** `Aes67Engine::rx_follow_notes()` dan CLI `RX skip:` kini menjelaskan alasan SAP flow tidak bisa di-subscribe (jumlah channel, sample rate, kapasitas RX, atau kegagalan join multicast).
 
 ### Changed
 - `README.md` diperbarui untuk menjelaskan build universal binary (`x86_64` + `arm64`), alasan kebutuhan slice `arm64` di Apple Silicon, serta penyederhanaan perintah `install_macos_driver.sh` dan `build_app.sh`.
+- UI device name diteruskan ke `opendvs run --name`; custom sender name terverifikasi muncul di pengumuman SAP/SDP lewat `opendvs discover`.
 
 ## [0.1.0] - 2026-12-06
 
