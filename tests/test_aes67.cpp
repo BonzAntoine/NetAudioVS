@@ -341,6 +341,40 @@ void test_plan_tx_flows() {
     for (const auto& f : flows) CHECK(f.channel_count <= dvs::kMaxChannelsPerAes67Flow);
 
     CHECK(Aes67Engine::plan_tx_flows(0).empty());
+
+    // Per-host TX multicast prefixes avoid cross-machine 239.69.10.1 collisions.
+    CHECK(Aes67Engine::default_tx_multicast_prefix("192.168.90.239") == "239.69.239");
+    CHECK(Aes67Engine::default_tx_multicast_prefix("192.168.90.105") == "239.69.105");
+    CHECK(Aes67Engine::default_tx_multicast_prefix("10.0.0.0") == "239.69.10");
+    CHECK(Aes67Engine::default_tx_multicast_prefix("127.0.0.1") == "239.69.10");
+    CHECK(Aes67Engine::default_tx_multicast_prefix("0.0.0.0") == "239.69.10");
+    CHECK(Aes67Engine::default_tx_multicast_prefix("not-an-ip") == "239.69.10");
+}
+
+void test_rx_sequence_tracking() {
+    using dvs::Aes67Engine;
+    uint16_t last = 0;
+    bool has = false;
+
+    CHECK(Aes67Engine::track_rx_sequence(last, has, 100) == 0);
+    CHECK(has && last == 100);
+    CHECK(Aes67Engine::track_rx_sequence(last, has, 101) == 0);
+    CHECK(Aes67Engine::track_rx_sequence(last, has, 104) == 2); // 102, 103 missing
+    CHECK(last == 104);
+
+    // Out-of-order / duplicate must NOT wrap to 6553x lost.
+    CHECK(Aes67Engine::track_rx_sequence(last, has, 102) == 0);
+    CHECK(Aes67Engine::track_rx_sequence(last, has, 104) == 0);
+    CHECK(last == 104);
+
+    // 16-bit wraparound with 1 lost packet (65535 -> skip 0 -> 1).
+    last = 65535;
+    CHECK(Aes67Engine::track_rx_sequence(last, has, 1) == 1);
+    CHECK(last == 1);
+
+    // Large sender reset jump resyncs without bogus loss explosion.
+    CHECK(Aes67Engine::track_rx_sequence(last, has, 40000) == 0);
+    CHECK(last == 40000);
 }
 
 void test_ptp_leader_fallback() {
@@ -378,6 +412,7 @@ int main() {
     test_jitter_buffer();
     test_shm_bridge();
     test_plan_tx_flows();
+    test_rx_sequence_tracking();
     test_ptp_leader_fallback();
 
     if (g_failures != 0) {

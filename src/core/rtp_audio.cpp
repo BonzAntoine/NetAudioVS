@@ -198,7 +198,7 @@ void JitterBuffer::push_packet(uint32_t rtp_timestamp, const float* interleaved,
                 std::fill_n(&ring_[idx], channels_, 0.0f);
                 write_pos_++;
             }
-        } else if (gap < 0 && static_cast<uint32_t>(-gap) < frames) {
+        } else if (gap < 0 && static_cast<uint32_t>(-gap) < target_frames_ * 4) {
             // Late/overlapping packet: ignore
             return;
         }

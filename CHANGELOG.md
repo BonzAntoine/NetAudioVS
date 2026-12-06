@@ -24,6 +24,10 @@ Semua perubahan penting pada proyek **OpenDVS** dicatat di dokumen ini.
   - `tests/test_asio_driver.cpp`, `tests/test_wdm_contract.cpp`, dan `tests/test_wasapi_bridge.cpp`.
 
 ### Changed
+- `include/dvs/aes67_engine.hpp`, `src/core/aes67_engine.cpp`, `src/cli/main.cpp`, `src/core/rtp_audio.cpp`, & `tests/test_aes67.cpp`:
+  - Menggunakan prefix multicast TX default per-host (`Aes67Engine::default_tx_multicast_prefix` -> `239.69.<host-octet>.1, .2, ...`) agar sesi OpenDVS Windows dan macOS tidak bertabrakan pada alamat `239.69.10.1:5004`.
+  - Menonaktifkan multicast loopback TX (`set_multicast_loop(false)`), memfilter paket SSRC TX lokal di `rx_loop()`, mengunci `RxRouteState` pada SSRC aktif per rute, serta memperbaiki `track_rx_sequence()` dan `JitterBuffer::push_packet()` agar paket out-of-order / duplikat / jump tidak memicu wraparound `uint16_t` (~35 juta/detik) pada counter `lost=`.
+  - Memperbaiki urutan deteksi status PTP di CLI `cmd_run` agar mode `LEADER` tampil sebagai `ptp=LEADER` alih-alih `LOCKED`.
 - `CMakeLists.txt`: Menambahkan `OPENDVS_STATIC_RUNTIME` (`/MT` secara default untuk distribusi Windows portabel tanpa ketergantungan `VCRUNTIME140.dll`), target `OpenDVSControl`, `opendvs_wdm_setup`, `opendvs_setup_ui`, linking `ole32 avrt uuid` pada MSVC, serta registrasi `test_wdm_contract` dan `test_wasapi_bridge`.
 - `include/dvs/shm_bridge.hpp` & `src/core/shm_bridge.cpp`: Menambahkan opsi namespace `Global\` (`bool global = false`) untuk akses shared-memory lintas sesi di Windows.
 - `include/dvs/types.hpp`, `include/dvs/aes67_engine.hpp`, & `src/core/aes67_engine.cpp`: Mengintegrasikan `WdmBridge` dan `WasapiBridge` secara paralel bersama `ShmBridge` (ASIO) dalam loop `tx_tick` dan `rx_tick`.

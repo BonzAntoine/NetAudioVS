@@ -55,7 +55,7 @@ void print_usage() {
         "      --seconds <n>      Exit after n seconds (useful for field tests)\n"
         "\n"
         "Defaults with no --tx-flow: TX channels are split into 8-channel flows\n"
-        "(239.69.10.1, .2, ...) because Dante accepts at most 8 channels per AES67 flow.\n");
+        "(239.69.<host-octet>.1, .2, ...) because Dante accepts at most 8 channels per AES67 flow.\n");
 }
 
 bool parse_channel_spec(const std::string& spec, dvs::TxFlowConfig* tx, dvs::RxRouteConfig* rx,
@@ -224,7 +224,9 @@ int cmd_run(int argc, char** argv) {
 
     dvs::Aes67Engine engine;
     if (!have_tx_flow) {
-        tx_flows = dvs::Aes67Engine::plan_tx_flows(config.tx_channels);
+        tx_flows = dvs::Aes67Engine::plan_tx_flows(
+            config.tx_channels,
+            dvs::Aes67Engine::default_tx_multicast_prefix(config.bind_interface_ip));
     }
     for (const auto& flow : tx_flows) {
         std::string error;
@@ -299,7 +301,7 @@ int cmd_run(int argc, char** argv) {
                     static_cast<unsigned long long>(s.rx_packets),
                     static_cast<unsigned long long>(s.rx_sequence_lost),
                     static_cast<unsigned long long>(s.tx_shm_underruns),
-                    s.ptp.locked ? "LOCKED" : (s.ptp.is_leader ? "LEADER" : "free"),
+                    s.ptp.is_leader ? "LEADER" : (s.ptp.locked ? "LOCKED" : "free"),
                     static_cast<long long>(s.ptp.offset_ns));
         std::fflush(stdout);
     }

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <random>
 
@@ -17,13 +18,71 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 
 uint32_t random_ssrc() {
-    static std::mt19937 rng(static_cast<uint32_t>(steady_clock_ns()));
+    static std::mt19937 rng(
+        static_cast<uint32_t>(std::random_device{}()) ^ static_cast<uint32_t>(steady_clock_ns()));
     return rng();
 }
 } // namespace
 
 Aes67Engine::~Aes67Engine() {
     stop();
+}
+
+std::string Aes67Engine::default_tx_multicast_prefix(const std::string& bind_interface_ip) {
+    unsigned int octets[4]{};
+    size_t idx = 0;
+    const size_t n = bind_interface_ip.size();
+    bool ok = !bind_interface_ip.empty();
+    for (int part = 0; part < 4 && ok; ++part) {
+        if (idx >= n || bind_interface_ip[idx] < '0' || bind_interface_ip[idx] > '9') {
+            ok = false;
+            break;
+        }
+        unsigned int val = 0;
+        while (idx < n && bind_interface_ip[idx] >= '0' && bind_interface_ip[idx] <= '9') {
+            val = val * 10u + static_cast<unsigned int>(bind_interface_ip[idx] - '0');
+            if (val > 255u) {
+                ok = false;
+                break;
+            }
+            ++idx;
+        }
+        octets[part] = val;
+        if (part < 3) {
+            if (idx >= n || bind_interface_ip[idx] != '.') ok = false;
+            ++idx;
+        }
+    }
+    if (ok && idx == n && !(octets[0] == 0 && octets[1] == 0 && octets[2] == 0 && octets[3] == 0) &&
+        octets[0] != 127u) {
+        const unsigned int host_octet = (octets[3] >= 1u && octets[3] <= 254u) ? octets[3] : 10u;
+        return "239.69." + std::to_string(host_octet);
+    }
+    return kDefaultTxMulticastPrefix;
+}
+
+uint64_t Aes67Engine::track_rx_sequence(uint16_t& last_seq, bool& has_last, uint16_t seq) {
+    if (!has_last) {
+        last_seq = seq;
+        has_last = true;
+        return 0;
+    }
+    const uint16_t expected = static_cast<uint16_t>(last_seq + 1);
+    const int16_t delta = static_cast<int16_t>(seq - expected);
+    if (delta == 0) {
+        last_seq = seq;
+        return 0;
+    }
+    if (delta > 0 && delta < 5000) {
+        last_seq = seq;
+        return static_cast<uint64_t>(delta);
+    }
+    if (delta >= 5000 || delta < -5000) {
+        // Sender restarted or jumped far away; resync instead of reporting wraparound packet loss.
+        last_seq = seq;
+    }
+    // Small negative delta (-5000 <= delta < 0): late/reordered/duplicate packet, not a forward loss.
+    return 0;
 }
 
 std::vector<TxFlowConfig> Aes67Engine::plan_tx_flows(uint16_t channels,
@@ -60,7 +119,8 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
     // No explicit flows: split the requested TX channels into 8-channel AES67 flows,
     // which is what Dante (Brooklyn II) accepts.
     if (tx_flows_.empty()) {
-        for (const auto& flow : plan_tx_flows(config_.tx_channels)) {
+        const std::string prefix = default_tx_multicast_prefix(config_.bind_interface_ip);
+        for (const auto& flow : plan_tx_flows(config_.tx_channels, prefix)) {
             if (!add_tx_flow(flow, error)) return false;
         }
     }
@@ -72,7 +132,7 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
     }
 
     if (!tx_socket_.open_udp() || !tx_socket_.set_multicast_interface(config_.bind_interface_ip) ||
-        !tx_socket_.set_multicast_ttl(1) || !tx_socket_.set_multicast_loop(true)) {
+        !tx_socket_.set_multicast_ttl(1) || !tx_socket_.set_multicast_loop(false)) {
         if (error) *error = "cannot open TX socket on interface " + config_.bind_interface_ip;
         shm_.detach();
         return false;
@@ -506,15 +566,30 @@ void Aes67Engine::rx_loop(RxRouteState* route) {
         const uint32_t frames = static_cast<uint32_t>(decoded.size() / count);
         if (frames == 0) continue;
 
+        bool is_local_tx = false;
+        for (const auto& f : tx_flows_) {
+            if (f.ssrc == header.ssrc) {
+                is_local_tx = true;
+                break;
+            }
+        }
+        if (is_local_tx) continue;
+
         uint64_t lost = 0;
+        const uint64_t now_ms = steady_clock_ms();
         {
             std::lock_guard<std::mutex> lk(route->mutex);
-            if (route->has_last_sequence) {
-                const uint16_t expected = static_cast<uint16_t>(route->last_sequence + 1);
-                if (header.sequence != expected) lost = static_cast<uint16_t>(header.sequence - expected);
+            if (route->has_active_ssrc && header.ssrc != route->active_ssrc) {
+                if (now_ms - route->last_packet_ms < 1000ULL) {
+                    continue;
+                }
+                route->has_last_sequence = false;
+                route->jitter.reset();
             }
-            route->last_sequence = header.sequence;
-            route->has_last_sequence = true;
+            route->active_ssrc = header.ssrc;
+            route->has_active_ssrc = true;
+            route->last_packet_ms = now_ms;
+            lost = track_rx_sequence(route->last_sequence, route->has_last_sequence, header.sequence);
             route->jitter.push_packet(header.timestamp, decoded.data(), frames);
         }
 

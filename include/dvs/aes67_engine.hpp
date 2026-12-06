@@ -45,8 +45,11 @@ public:
     bool add_rx_route(const RxRouteConfig& route, std::string* error = nullptr);
 
     // Splits `channels` into AES67 flows of at most 8 channels (Brooklyn II / Dante limit).
+    static std::string default_tx_multicast_prefix(const std::string& bind_interface_ip);
     static std::vector<TxFlowConfig> plan_tx_flows(uint16_t channels,
                                                    const std::string& multicast_prefix = kDefaultTxMulticastPrefix);
+    // Updates `last_seq` / `has_last` and returns missing packet count (ignoring out-of-order / resets).
+    static uint64_t track_rx_sequence(uint16_t& last_seq, bool& has_last, uint16_t seq);
 
     // Auto-subscribe to AES67 streams discovered via SAP (Dante AES67 transmit flows).
     // Each stream is mapped to the next free local RX channels.
@@ -79,6 +82,9 @@ private:
         std::mutex mutex; // jitter buffer is written by the RX thread, read by the IO thread
         uint16_t last_sequence = 0;
         bool has_last_sequence = false;
+        uint32_t active_ssrc = 0;
+        bool has_active_ssrc = false;
+        uint64_t last_packet_ms = 0;
         std::thread thread;
         std::atomic<bool> active{false};
     };
