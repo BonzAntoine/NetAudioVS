@@ -17,8 +17,8 @@ public:
     static constexpr uint32_t kVersion = 1;
     static constexpr uint32_t kRingCapacityMs = 200;
 
-    // Portable object name (macOS/Linux: POSIX shm name; Windows: Local\ file mapping).
-    static std::string object_name(const std::string& base = "OpenDVSShmV1");
+    // Portable object name (macOS/Linux: POSIX shm name; Windows: Local\ or Global\ mapping).
+    static std::string object_name(const std::string& base = "OpenDVSShmV1", bool global = false);
 
     ShmBridge() = default;
     ~ShmBridge();
@@ -26,9 +26,10 @@ public:
     ShmBridge& operator=(const ShmBridge&) = delete;
 
     // Daemon side: create (or re-create) the segment and publish its layout.
-    bool create(uint32_t sample_rate, uint16_t tx_channels, uint16_t rx_channels, uint32_t latency_ms);
+    bool create(uint32_t sample_rate, uint16_t tx_channels, uint16_t rx_channels, uint32_t latency_ms,
+                bool global = false);
     // Driver side: attach to an existing segment created by the daemon.
-    bool attach();
+    bool attach(bool global = false);
     void detach();
 
     bool is_open() const { return base_ != nullptr; }

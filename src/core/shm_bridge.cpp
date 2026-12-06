@@ -15,13 +15,15 @@
 namespace dvs {
 namespace { constexpr size_t kRingHeaderBytes = 1024; }
 
-std::string ShmBridge::object_name(const std::string& base) {
+std::string ShmBridge::object_name(const std::string& base, bool global) {
 #ifdef _WIN32
-    return "Local\\" + base;
+    return std::string(global ? "Global\\" : "Local\\") + base;
 #else
+    (void)global;
     return "/" + base;
 #endif
 }
+
 
 size_t ShmBridge::bytes_needed(uint32_t capacity_frames, uint16_t tx_channels, uint16_t rx_channels) {
     return kRingHeaderBytes + (static_cast<size_t>(capacity_frames) *
@@ -69,13 +71,13 @@ void ShmBridge::init_header(uint32_t sample_rate, uint16_t tx_channels, uint16_t
 
 #ifdef _WIN32
 bool ShmBridge::create(uint32_t sample_rate, uint16_t tx_channels, uint16_t rx_channels,
-                       uint32_t latency_ms) {
+                       uint32_t latency_ms, bool global) {
     detach();
     if (sample_rate == 0 || tx_channels == 0 || rx_channels == 0) return false;
     const uint32_t capacity =
         static_cast<uint32_t>(static_cast<uint64_t>(sample_rate) * kRingCapacityMs / 1000);
     const size_t bytes = bytes_needed(capacity, tx_channels, rx_channels);
-    name_ = object_name();
+    name_ = object_name("OpenDVSShmV1", global);
 
     HANDLE hMap = ::CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
                                        0, static_cast<DWORD>(bytes), name_.c_str());
@@ -93,9 +95,9 @@ bool ShmBridge::create(uint32_t sample_rate, uint16_t tx_channels, uint16_t rx_c
     return true;
 }
 
-bool ShmBridge::attach() {
+bool ShmBridge::attach(bool global) {
     detach();
-    name_ = object_name();
+    name_ = object_name("OpenDVSShmV1", global);
     HANDLE hMap = ::OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, name_.c_str());
     if (hMap == nullptr) return false;
     void* p = ::MapViewOfFile(hMap, FILE_MAP_ALL_ACCESS, 0, 0, 0);
@@ -120,6 +122,7 @@ bool ShmBridge::attach() {
     return true;
 }
 
+
 void ShmBridge::detach() {
     if (base_ != nullptr) {
         ::UnmapViewOfFile(base_);
@@ -134,7 +137,8 @@ void ShmBridge::detach() {
 }
 #else
 bool ShmBridge::create(uint32_t sample_rate, uint16_t tx_channels, uint16_t rx_channels,
-                       uint32_t latency_ms) {
+                       uint32_t latency_ms, bool global) {
+    (void)global;
     detach();
     if (sample_rate == 0 || tx_channels == 0 || rx_channels == 0) return false;
     const uint32_t capacity =
@@ -165,7 +169,8 @@ bool ShmBridge::create(uint32_t sample_rate, uint16_t tx_channels, uint16_t rx_c
     return true;
 }
 
-bool ShmBridge::attach() {
+bool ShmBridge::attach(bool global) {
+    (void)global;
     detach();
     name_ = object_name();
     const int fd = ::shm_open(name_.c_str(), O_RDWR, 0666);
@@ -326,4 +331,3 @@ void ShmBridge::add_rx_overruns(uint64_t n) {
 }
 
 } // namespace dvs
-

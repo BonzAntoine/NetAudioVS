@@ -104,10 +104,12 @@ struct EngineConfig {
     bool ptp_leader_fallback = false;
     bool test_tone_enabled = false;
     uint16_t test_tone_channel = 0;
+    std::string wasapi_in_device;
+    bool wasapi_in_loopback = false;
+    std::string wasapi_out_device;
 };
 
 uint64_t steady_clock_ns();
 uint64_t steady_clock_ms();
 
 } // namespace dvs
-

@@ -2,6 +2,7 @@
 #include "dvs/aes67_engine.hpp"
 #include "dvs/net_socket.hpp"
 #include "dvs/types.hpp"
+#include "dvs/wasapi_bridge.hpp"
 
 #include <chrono>
 #include <csignal>
@@ -27,6 +28,9 @@ void print_usage() {
         "  opendvs interfaces\n"
         "      List usable IPv4 interfaces.\n"
         "\n"
+        "  opendvs wasapi-list\n"
+        "      List Windows WASAPI playback and capture endpoints.\n"
+        "\n"
         "  opendvs discover <iface-ip> [seconds]\n"
         "      Listen for SAP/SDP AES67 announcements on the LAN.\n"
         "\n"
@@ -44,6 +48,9 @@ void print_usage() {
         "      --rx-route <ip:port:count[:local]> Add an RX route (repeatable)\n"
         "      --rx-follow        Auto-subscribe to AES67 flows discovered via SAP\n"
         "                         (Dante AES67 transmit flows), mapped to free RX channels\n"
+        "      --wasapi-in <dev>  Capture WASAPI input (<name|id|default>) into AES67 TX\n"
+        "      --wasapi-loopback [dev]  Capture WASAPI playback loopback into AES67 TX\n"
+        "      --wasapi-out <dev> Play AES67 RX audio to a WASAPI playback endpoint\n"
         "      --seconds <n>      Exit after n seconds (useful for field tests)\n"
         "\n"
         "Defaults with no --tx-flow: TX channels are split into 8-channel flows\n"
@@ -99,6 +106,24 @@ int cmd_interfaces() {
                     ni.is_up ? "up" : "down", ni.is_up ? "" : " (not running)");
     }
     if (!any) std::printf("No non-loopback IPv4 interfaces found.\n");
+    return 0;
+}
+
+int cmd_wasapi_list() {
+    const auto devs = dvs::WasapiBridge::list_devices();
+    if (devs.empty()) {
+        std::printf("No WASAPI endpoints found (or not running on Windows).\n");
+        return 0;
+    }
+    for (const auto& d : devs) {
+        std::printf("%-4s %-7s %5u Hz  %2uch  %-44s  id=%s\n",
+                    d.is_capture ? "IN" : "OUT",
+                    d.is_default ? "DEFAULT" : "",
+                    d.sample_rate,
+                    d.channels,
+                    d.name.c_str(),
+                    d.id.c_str());
+    }
     return 0;
 }
 
@@ -175,6 +200,17 @@ int cmd_run(int argc, char** argv) {
             }
             rx_routes.push_back(route);
         } else if (arg == "--rx-follow") rx_follow = true;
+        else if (arg == "--wasapi-in") {
+            config.wasapi_in_device = next("--wasapi-in");
+            config.wasapi_in_loopback = false;
+        } else if (arg == "--wasapi-loopback") {
+            config.wasapi_in_loopback = true;
+            if (i + 1 < argc && std::strncmp(argv[i + 1], "--", 2) != 0) {
+                config.wasapi_in_device = argv[++i];
+            } else {
+                config.wasapi_in_device = "default";
+            }
+        } else if (arg == "--wasapi-out") config.wasapi_out_device = next("--wasapi-out");
         else { std::fprintf(stderr, "Unknown option: %s\n", arg.c_str()); return 2; }
     }
 
@@ -223,6 +259,14 @@ int cmd_run(int argc, char** argv) {
                     route.local_start_channel + 1, route.local_start_channel + route.channel_count);
     }
     if (rx_follow) std::printf("  RX follow: ON (auto-subscribing discovered AES67 flows)\n");
+    if (!config.wasapi_in_device.empty()) {
+        std::printf("  WASAPI IN %s <- %s\n",
+                    config.wasapi_in_loopback ? "(loopback)" : "(capture)",
+                    config.wasapi_in_device.c_str());
+    }
+    if (!config.wasapi_out_device.empty()) {
+        std::printf("  WASAPI OUT -> %s\n", config.wasapi_out_device.c_str());
+    }
     std::fflush(stdout);
 
     const auto deadline = std::chrono::steady_clock::now() +
@@ -272,6 +316,7 @@ int main(int argc, char** argv) {
     }
     const std::string command = argv[1];
     if (command == "interfaces") return cmd_interfaces();
+    if (command == "wasapi-list") return cmd_wasapi_list();
     if (command == "discover") {
         if (argc < 3) {
             std::fprintf(stderr, "Usage: opendvs discover <iface-ip> [seconds]\n");
@@ -289,4 +334,3 @@ int main(int argc, char** argv) {
     print_usage();
     return 2;
 }
-

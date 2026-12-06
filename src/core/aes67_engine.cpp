@@ -95,7 +95,29 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
 
     const uint32_t frames = std::max<uint32_t>(1, config_.sample_rate / 1000);
     tx_block_.assign(static_cast<size_t>(frames) * config_.tx_channels, 0.0f);
+    wdm_tx_block_.assign(static_cast<size_t>(frames) * config_.tx_channels, 0.0f);
+    wasapi_tx_block_.assign(static_cast<size_t>(frames) * config_.tx_channels, 0.0f);
     rx_block_.assign(static_cast<size_t>(frames) * config_.rx_channels, 0.0f);
+    wdm_.open();
+    if (!config_.wasapi_in_device.empty() || !config_.wasapi_out_device.empty()) {
+        WasapiConfig wc;
+        wc.in_device = config_.wasapi_in_device;
+        wc.in_loopback = config_.wasapi_in_loopback;
+        wc.out_device = config_.wasapi_out_device;
+        wc.sample_rate = config_.sample_rate;
+        wc.tx_channels = config_.tx_channels;
+        wc.rx_channels = config_.rx_channels;
+        wc.latency_ms = static_cast<uint32_t>(config_.latency_ms);
+        if (!wasapi_.start(wc, error)) {
+            sap_.stop();
+            ptp_.stop();
+            tx_socket_.close();
+            wdm_.close();
+            shm_.detach();
+            NetSocket::shutdown_networking();
+            return false;
+        }
+    }
     for (auto& flow : tx_flows_) {
         flow.scratch.assign(static_cast<size_t>(frames) * flow.config.channel_count, 0.0f);
     }
@@ -147,6 +169,8 @@ void Aes67Engine::stop() {
     ptp_.stop();
     tx_socket_.close();
     tx_flows_.clear();
+    wasapi_.stop();
+    wdm_.close();
     shm_.detach();
     NetSocket::shutdown_networking();
 }
@@ -350,6 +374,7 @@ void Aes67Engine::io_loop() {
             next = std::chrono::steady_clock::now();
         }
         if ((tick % 100) == 0) shm_.note_daemon_heartbeat();
+        if (!wdm_.is_open() && (tick % 1000) == 0) wdm_.open();
     }
 #ifdef _WIN32
     ::timeEndPeriod(1);
@@ -372,9 +397,32 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
         }
     } else {
         const uint32_t got = shm_.read_tx(tx_block_.data(), frames);
-        if (got < frames) {
+        uint32_t wdm_got = 0;
+        bool wdm_active = false;
+        const size_t total = static_cast<size_t>(frames) * tx_channels;
+        auto mix_tx = [&](const float* src, uint32_t src_frames, uint32_t prior_got) {
+            if (src_frames == 0) return;
+            if (prior_got == 0) {
+                std::memcpy(tx_block_.data(), src, total * sizeof(float));
+            } else {
+                for (size_t i = 0; i < total; ++i) {
+                    tx_block_[i] = std::clamp(tx_block_[i] + src[i], -1.0f, 1.0f);
+                }
+            }
+        };
+        if (wdm_.is_open()) {
+            wdm_.exchange(nullptr, 0, 0, wdm_tx_block_.data(), frames, tx_channels, &wdm_got, &wdm_active);
+            mix_tx(wdm_tx_block_.data(), wdm_got, got);
+        }
+        uint32_t wasapi_got = 0;
+        if (wasapi_.has_input()) {
+            wasapi_got = wasapi_.read_tx(wasapi_tx_block_.data(), frames);
+            mix_tx(wasapi_tx_block_.data(), wasapi_got, std::max(got, wdm_got));
+        }
+        const uint32_t effective_got = std::max({got, wdm_got, wasapi_got});
+        if (effective_got < frames) {
             std::lock_guard<std::mutex> lk(stats_mutex_);
-            stats_.tx_shm_underruns += frames - got;
+            stats_.tx_shm_underruns += frames - effective_got;
         }
     }
 
@@ -433,6 +481,12 @@ void Aes67Engine::rx_tick(uint32_t frames) {
         }
     }
     shm_.write_rx(rx_block_.data(), frames);
+    if (wdm_.is_open()) {
+        wdm_.exchange(rx_block_.data(), frames, rx_channels, nullptr, 0, 0, nullptr);
+    }
+    if (wasapi_.has_output()) {
+        wasapi_.write_rx(rx_block_.data(), frames);
+    }
 }
 
 void Aes67Engine::rx_loop(RxRouteState* route) {
@@ -482,4 +536,3 @@ std::vector<Aes67StreamInfo> Aes67Engine::discovered_streams() const {
 }
 
 } // namespace dvs
-

@@ -6,6 +6,8 @@
 #include "dvs/sap_sdp.hpp"
 #include "dvs/shm_bridge.hpp"
 #include "dvs/types.hpp"
+#include "dvs/wasapi_bridge.hpp"
+#include "dvs/wdm_bridge.hpp"
 
 #include <atomic>
 #include <mutex>
@@ -91,6 +93,8 @@ private:
 
     EngineConfig config_;
     ShmBridge shm_;
+    WdmBridge wdm_;
+    WasapiBridge wasapi_;
     PtpClock ptp_;
     std::atomic<bool> rx_follow_{false};
     mutable std::mutex routes_mutex_;
@@ -112,6 +116,8 @@ private:
     mutable std::mutex stats_mutex_;
     EngineStats stats_;
     std::vector<float> tx_block_;
+    std::vector<float> wdm_tx_block_;
+    std::vector<float> wasapi_tx_block_;
     std::vector<float> rx_block_;
     double tone_phase_ = 0.0;
 };
