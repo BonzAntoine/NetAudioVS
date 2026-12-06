@@ -227,6 +227,7 @@ public:
 
 private:
     static KDEFERRED_ROUTINE TimerDpcRoutine;
+    static EXT_CALLBACK ExtTimerCallback;
     void ProcessTick();
     void TransferRenderFrames(ULONG frames);
     void TransferCaptureFrames(ULONG frames);
@@ -252,6 +253,7 @@ private:
     KSPIN_LOCK state_lock_{};
     KTIMER timer_{};
     KDPC dpc_{};
+    PEX_TIMER ex_timer_ = nullptr;
     bool timer_initialized_ = false;
     bool timer_running_ = false;
 
@@ -283,13 +285,18 @@ private:
 COpenDVSWaveRTStream::COpenDVSWaveRTStream(PUNKNOWN UnknownOuter)
     : CUnknown(UnknownOuter) {
     KeInitializeSpinLock(&state_lock_);
+    ex_timer_ = ExAllocateTimer(&COpenDVSWaveRTStream::ExtTimerCallback, this, EX_TIMER_HIGH_RESOLUTION);
     KeInitializeTimer(&timer_);
     KeInitializeDpc(&dpc_, &COpenDVSWaveRTStream::TimerDpcRoutine, this);
     timer_initialized_ = true;
 }
 
 COpenDVSWaveRTStream::~COpenDVSWaveRTStream() {
-    if (timer_initialized_ && timer_running_) {
+    if (ex_timer_) {
+        ExDeleteTimer(ex_timer_, TRUE, TRUE, nullptr);
+        ex_timer_ = nullptr;
+        timer_running_ = false;
+    } else if (timer_initialized_ && timer_running_) {
         KeCancelTimer(&timer_);
         KeFlushQueuedDpcs();
         timer_running_ = false;
@@ -395,19 +402,31 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::SetState(_In_ KSSTATE State) {
         total_frames_ = 0;
         bytes_since_notify_ = 0;
         if (capture_) {
-            InterlockedIncrement(&g_OpenDvsState.capture_active);
+            if (InterlockedIncrement(&g_OpenDvsState.capture_active) == 1) {
+                g_OpenDvsState.rx_ring.Reset();
+            }
             InterlockedExchange(&g_OpenDvsState.rx_channels, channels_);
         } else {
-            InterlockedIncrement(&g_OpenDvsState.render_active);
+            if (InterlockedIncrement(&g_OpenDvsState.render_active) == 1) {
+                g_OpenDvsState.tx_ring.Reset();
+            }
             InterlockedExchange(&g_OpenDvsState.tx_channels, channels_);
         }
         timer_running_ = true;
-        LARGE_INTEGER due;
-        due.QuadPart = -10000LL; // 1 ms relative
-        KeSetTimerEx(&timer_, due, 1, &dpc_);
+        if (ex_timer_) {
+            ExSetTimer(ex_timer_, -10000LL, 10000LL, nullptr); // 1 ms high-res relative
+        } else {
+            LARGE_INTEGER due;
+            due.QuadPart = -10000LL; // 1 ms relative
+            KeSetTimerEx(&timer_, due, 1, &dpc_);
+        }
     } else if (State != KSSTATE_RUN && prev == KSSTATE_RUN) {
         if (timer_running_) {
-            KeCancelTimer(&timer_);
+            if (ex_timer_) {
+                ExCancelTimer(ex_timer_, nullptr);
+            } else {
+                KeCancelTimer(&timer_);
+            }
             timer_running_ = false;
         }
         if (capture_) {
@@ -596,6 +615,15 @@ void COpenDVSWaveRTStream::TimerDpcRoutine(
     if (self) self->ProcessTick();
 }
 
+void COpenDVSWaveRTStream::ExtTimerCallback(
+    _In_ PEX_TIMER Timer,
+    _In_opt_ PVOID Context
+) {
+    UNREFERENCED_PARAMETER(Timer);
+    auto* self = static_cast<COpenDVSWaveRTStream*>(Context);
+    if (self) self->ProcessTick();
+}
+
 void COpenDVSWaveRTStream::ProcessTick() {
     KIRQL oldIrql;
     KeAcquireSpinLock(&state_lock_, &oldIrql);
@@ -612,15 +640,25 @@ void COpenDVSWaveRTStream::ProcessTick() {
         return;
     }
 
-    ULONG todo = static_cast<ULONG>(targetFrames - total_frames_);
-    if (todo > 512) todo = 512; // Clamp burst after scheduler hiccup
-    total_frames_ = targetFrames;
+    const ULONGLONG gap = targetFrames - total_frames_;
+    if (gap > static_cast<ULONGLONG>(OPENDVS_RING_CAPACITY_FRAMES)) {
+        // Long sleep/stall: resync timeline without bursting stale frames.
+        total_frames_ = targetFrames;
+        KeReleaseSpinLock(&state_lock_, oldIrql);
+        return;
+    }
 
+    ULONG remaining = static_cast<ULONG>(gap);
+    total_frames_ = targetFrames;
     const ULONG prevOffset = dma_offset_bytes_;
-    if (capture_) {
-        TransferCaptureFrames(todo);
-    } else {
-        TransferRenderFrames(todo);
+    while (remaining > 0) {
+        const ULONG chunk = (remaining > 512U) ? 512U : remaining;
+        if (capture_) {
+            TransferCaptureFrames(chunk);
+        } else {
+            TransferRenderFrames(chunk);
+        }
+        remaining -= chunk;
     }
     const ULONG newOffset = dma_offset_bytes_;
     SignalNotifications(prevOffset, newOffset);

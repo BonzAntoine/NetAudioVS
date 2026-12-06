@@ -28,10 +28,12 @@ void __cdecl operator delete(void* ptr, ULONG tag) noexcept {
 
 // ------------------------------------------------------------ WdmAudioRing --
 
-NTSTATUS WdmAudioRing::Initialize(ULONG capacity) {
+NTSTATUS WdmAudioRing::Initialize(ULONG capacity, ULONG primeFrames) {
     KeInitializeSpinLock(&lock);
     capacity_frames = capacity;
     active_channels = 2;
+    prime_frames = primeFrames;
+    primed = (primeFrames == 0) ? TRUE : FALSE;
     write_pos = 0;
     read_pos = 0;
     overruns = 0;
@@ -39,6 +41,15 @@ NTSTATUS WdmAudioRing::Initialize(ULONG capacity) {
     const SIZE_T bytes = static_cast<SIZE_T>(capacity) * OPENDVS_WDM_MAX_CHANNELS * sizeof(INT32);
     samples = static_cast<INT32*>(ExAllocatePool2(POOL_FLAG_NON_PAGED, bytes, OPENDVS_POOL_TAG));
     return samples ? STATUS_SUCCESS : STATUS_INSUFFICIENT_RESOURCES;
+}
+
+void WdmAudioRing::Reset() {
+    KIRQL oldIrql;
+    KeAcquireSpinLock(&lock, &oldIrql);
+    write_pos = 0;
+    read_pos = 0;
+    primed = (prime_frames == 0) ? TRUE : FALSE;
+    KeReleaseSpinLock(&lock, oldIrql);
 }
 
 void WdmAudioRing::Destroy() {
@@ -80,6 +91,9 @@ void WdmAudioRing::PushFrames(const INT32* src, ULONG frames, USHORT channels) {
         }
         ++write_pos;
     }
+    if (!primed && AvailableFrames() >= prime_frames) {
+        primed = TRUE;
+    }
     KeReleaseSpinLock(&lock, oldIrql);
 }
 
@@ -94,6 +108,11 @@ ULONG WdmAudioRing::PullFrames(INT32* dst, ULONG frames, USHORT channels) {
 
     KIRQL oldIrql;
     KeAcquireSpinLock(&lock, &oldIrql);
+    if (!primed) {
+        KeReleaseSpinLock(&lock, oldIrql);
+        RtlZeroMemory(dst, static_cast<SIZE_T>(frames) * channels * sizeof(INT32));
+        return 0;
+    }
     const ULONGLONG buffered = (write_pos >= read_pos) ? (write_pos - read_pos) : 0;
     const ULONG avail = static_cast<ULONG>((buffered < frames) ? buffered : frames);
     for (ULONG f = 0; f < avail; ++f) {
@@ -107,6 +126,9 @@ ULONG WdmAudioRing::PullFrames(INT32* dst, ULONG frames, USHORT channels) {
         RtlZeroMemory(dst + static_cast<SIZE_T>(avail) * channels,
                       static_cast<SIZE_T>(frames - avail) * channels * sizeof(INT32));
         underruns += (frames - avail);
+        if (avail == 0 && prime_frames > 0) {
+            primed = FALSE;
+        }
     }
     KeReleaseSpinLock(&lock, oldIrql);
     return avail;
@@ -394,9 +416,9 @@ extern "C" NTSTATUS DriverEntry(
     g_OpenDvsState.tx_channels = 2;
     g_OpenDvsState.rx_channels = 2;
 
-    NTSTATUS status = g_OpenDvsState.tx_ring.Initialize(OPENDVS_RING_CAPACITY_FRAMES);
+    NTSTATUS status = g_OpenDvsState.tx_ring.Initialize(OPENDVS_RING_CAPACITY_FRAMES, 192U);
     if (!NT_SUCCESS(status)) return status;
-    status = g_OpenDvsState.rx_ring.Initialize(OPENDVS_RING_CAPACITY_FRAMES);
+    status = g_OpenDvsState.rx_ring.Initialize(OPENDVS_RING_CAPACITY_FRAMES, 192U);
     if (!NT_SUCCESS(status)) {
         g_OpenDvsState.tx_ring.Destroy();
         return status;

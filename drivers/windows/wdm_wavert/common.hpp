@@ -25,12 +25,15 @@ struct WdmAudioRing {
     INT32* samples; // NonPagedPool: capacity_frames * OPENDVS_WDM_MAX_CHANNELS
     ULONG capacity_frames;
     ULONG active_channels;
+    ULONG prime_frames;
+    BOOLEAN primed;
     ULONGLONG write_pos;
     ULONGLONG read_pos;
     ULONGLONG overruns;
     ULONGLONG underruns;
 
-    NTSTATUS Initialize(ULONG capacity);
+    NTSTATUS Initialize(ULONG capacity, ULONG primeFrames = 0);
+    void Reset();
     void Destroy();
     ULONG AvailableFrames() const;
     ULONG FreeFrames() const;
