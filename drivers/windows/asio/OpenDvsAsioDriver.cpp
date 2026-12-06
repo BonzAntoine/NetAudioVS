@@ -9,6 +9,7 @@
 #include "dvs/shm_bridge.hpp"
 
 #include <windows.h>
+#include <mmsystem.h>
 #include <objbase.h>
 
 #include "asiosys.h"
@@ -20,7 +21,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -57,7 +57,7 @@ inline int32_t float_to_int32(float v) {
 class OpenDvsAsioDriver : public IASIO {
 public:
     OpenDvsAsioDriver() = default;
-    ~OpenDvsAsioDriver() { stop(); }
+    ~OpenDvsAsioDriver() { disposeBuffers(); }
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
         if (!ppv) return E_POINTER;
@@ -103,7 +103,7 @@ public:
 private:
     void timer_loop();
     void handle_buffer_switch(long index);
-    void connect_shm();
+    void connect_shm(bool refresh = false);
 
     ULONG ref_count_ = 1;
     std::string error_message_ = "OpenDVS ASIO: not initialised";
@@ -130,8 +130,7 @@ private:
     std::vector<float> interleaved_scratch_;
 
     std::thread timer_thread_;
-    std::mutex timer_mutex_;
-    bool timer_stop_ = false;
+    std::atomic<bool> timer_stop_{false};
 };
 
 // -------------------------------------------------------------- ClassFactory --
@@ -170,15 +169,19 @@ private:
 
 // ------------------------------------------------------------------ Driver --
 
-void OpenDvsAsioDriver::connect_shm() {
-    if (shm_connected_ || !shm_.attach()) return;
+void OpenDvsAsioDriver::connect_shm(bool refresh) {
+    if (shm_connected_ && !refresh) return;
+    if (!shm_.attach()) {
+        shm_connected_ = false;
+        return;
+    }
     shm_connected_ = true;
     if (shm_.tx_channels() > 0) output_channels_ = shm_.tx_channels();
     if (shm_.rx_channels() > 0) input_channels_ = shm_.rx_channels();
 }
 
 ASIOBool OpenDvsAsioDriver::init(void*) {
-    connect_shm();
+    connect_shm(true);
     if (!shm_connected_) {
         error_message_ = "OpenDVS daemon not running (shared memory not available)";
         return ASIOFalse;
@@ -197,31 +200,27 @@ void OpenDvsAsioDriver::getErrorMessage(char* string) {
 
 ASIOError OpenDvsAsioDriver::start() {
     if (!callbacks_) return ASE_NotPresent;
-    connect_shm();
+    if (started_) return ASE_OK;
+    if (timer_thread_.joinable()) timer_thread_.join();
+    connect_shm(!shm_connected_);
     sample_position_.store(0);
     toggle_.store(0);
-    {
-        std::lock_guard<std::mutex> lock(timer_mutex_);
-        timer_stop_ = false;
-    }
-    timer_thread_ = std::thread(&OpenDvsAsioDriver::timer_loop, this);
+    timer_stop_.store(false);
     started_ = true;
+    timer_thread_ = std::thread(&OpenDvsAsioDriver::timer_loop, this);
     return ASE_OK;
 }
 
 ASIOError OpenDvsAsioDriver::stop() {
     started_ = false;
-    {
-        std::lock_guard<std::mutex> lock(timer_mutex_);
-        timer_stop_ = true;
-    }
+    timer_stop_.store(true);
     if (timer_thread_.joinable()) timer_thread_.join();
     return ASE_OK;
 }
 
 ASIOError OpenDvsAsioDriver::getChannels(long* in, long* out) {
     if (!in || !out) return ASE_InvalidParameter;
-    connect_shm();
+    if (!started_) connect_shm(true);
     *in = input_channels_;
     *out = output_channels_;
     return ASE_OK;
@@ -294,7 +293,14 @@ ASIOError OpenDvsAsioDriver::createBuffers(ASIOBufferInfo* infos, long count, lo
     if (!infos || !callbacks || count <= 0 || frames < kMinBufferSize || frames > kMaxBufferSize)
         return ASE_InvalidParameter;
     disposeBuffers();
-    connect_shm();
+    connect_shm(true);
+
+    for (long i = 0; i < count; ++i) {
+        const long ch = infos[i].channelNum;
+        const long limit = infos[i].isInput ? input_channels_ : output_channels_;
+        if (ch < 0 || ch >= limit) return ASE_InvalidParameter;
+    }
+
     buffer_size_ = frames;
     callbacks_ = callbacks;
     time_info_mode_ = false;
@@ -303,23 +309,16 @@ ASIOError OpenDvsAsioDriver::createBuffers(ASIOBufferInfo* infos, long count, lo
     interleaved_scratch_.assign(
         static_cast<size_t>(std::max(input_channels_, output_channels_)) * frames, 0.0f);
 
-    long in_index = 0, out_index = 0;
     for (long i = 0; i < count; ++i) {
         const long ch = infos[i].channelNum;
         if (infos[i].isInput) {
-            if (ch < 0 || ch >= input_channels_) return ASE_InvalidParameter;
             infos[i].buffers[0] = &input_buffers_[(static_cast<size_t>(ch) * 2) * frames];
             infos[i].buffers[1] = &input_buffers_[(static_cast<size_t>(ch) * 2 + 1) * frames];
-            ++in_index;
         } else {
-            if (ch < 0 || ch >= output_channels_) return ASE_InvalidParameter;
             infos[i].buffers[0] = &output_buffers_[(static_cast<size_t>(ch) * 2) * frames];
             infos[i].buffers[1] = &output_buffers_[(static_cast<size_t>(ch) * 2 + 1) * frames];
-            ++out_index;
         }
     }
-    (void)in_index;
-    (void)out_index;
     std::memset(&asio_time_, 0, sizeof(asio_time_));
     asio_time_.timeInfo.sampleRate = sample_rate_;
     if (callbacks_->asioMessage &&
@@ -329,7 +328,10 @@ ASIOError OpenDvsAsioDriver::createBuffers(ASIOBufferInfo* infos, long count, lo
 }
 
 ASIOError OpenDvsAsioDriver::disposeBuffers() {
+    stop();
     callbacks_ = nullptr;
+    shm_.detach();
+    shm_connected_ = false;
     input_buffers_.clear();
     output_buffers_.clear();
     interleaved_scratch_.clear();
@@ -343,18 +345,43 @@ ASIOError OpenDvsAsioDriver::future(long selector, void*) {
 ASIOError OpenDvsAsioDriver::outputReady() { return ASE_OK; }
 
 void OpenDvsAsioDriver::timer_loop() {
+    ::timeBeginPeriod(1);
+    ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+  #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+    HANDLE hi_res_timer = ::CreateWaitableTimerExW(
+        nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+
     const auto period = std::chrono::microseconds(
         static_cast<long long>(buffer_size_ * 1000000.0 / sample_rate_));
     auto next = std::chrono::steady_clock::now();
-    while (true) {
+    while (!timer_stop_.load()) {
         next += period;
-        std::this_thread::sleep_until(next);
-        {
-            std::lock_guard<std::mutex> lock(timer_mutex_);
-            if (timer_stop_) break;
+        if (hi_res_timer != nullptr) {
+            const auto now = std::chrono::steady_clock::now();
+            if (next > now) {
+                const auto wait_ns =
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(next - now).count();
+                if (wait_ns > 100) {
+                    LARGE_INTEGER due{};
+                    due.QuadPart = -(wait_ns / 100);
+                    if (::SetWaitableTimer(hi_res_timer, &due, 0, nullptr, nullptr, FALSE)) {
+                        ::WaitForSingleObject(hi_res_timer, 100);
+                    }
+                }
+            }
+        } else {
+            std::this_thread::sleep_until(next);
         }
+        if (timer_stop_.load()) break;
         handle_buffer_switch(toggle_.load());
+        if (std::chrono::steady_clock::now() > next + std::chrono::milliseconds(10)) {
+            next = std::chrono::steady_clock::now();
+        }
     }
+    if (hi_res_timer != nullptr) ::CloseHandle(hi_res_timer);
+    ::timeEndPeriod(1);
 }
 
 

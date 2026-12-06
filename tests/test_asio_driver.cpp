@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <thread>
 #include <vector>
@@ -82,6 +83,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: test_asio_driver <OpenDVS_ASIO.dll>\n");
         return 2;
     }
+    ::_putenv_s("OPENDVS_SHM_NAME", "OpenDVSShmTestAsio");
 
     // Stand in for the daemon: create the shared segment the driver attaches to.
     dvs::ShmBridge daemon;
@@ -148,6 +150,8 @@ int main(int argc, char** argv) {
     }
 
     CHECK(asio->start() == ASE_OK);
+    // Double start() must be a safe no-op.
+    CHECK(asio->start() == ASE_OK);
     for (int i = 0; i < 100 && g_switches.load() < 4; ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     CHECK(g_switches.load() >= 4);
@@ -180,8 +184,15 @@ int main(int argc, char** argv) {
         CHECK(any_non_zero);
     }
 
-    CHECK(asio->stop() == ASE_OK);
+    // disposeBuffers() while running must stop the timer safely before tearing down callbacks.
     CHECK(asio->disposeBuffers() == ASE_OK);
+    CHECK(asio->stop() == ASE_OK);
+
+    // Restarting daemon with updated channel counts must be reflected on getChannels().
+    CHECK(daemon.create(48000, 4, 4, 4));
+    long new_in = 0, new_out = 0;
+    CHECK(asio->getChannels(&new_in, &new_out) == ASE_OK);
+    CHECK(new_in == 4 && new_out == 4);
     asio->Release();
     factory->Release();
     ::FreeLibrary(dll);

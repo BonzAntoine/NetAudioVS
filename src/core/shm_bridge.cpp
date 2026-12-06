@@ -1,6 +1,7 @@
 #include "dvs/shm_bridge.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 #ifdef _WIN32
@@ -13,7 +14,20 @@
 #endif
 
 namespace dvs {
-namespace { constexpr size_t kRingHeaderBytes = 1024; }
+namespace {
+constexpr size_t kRingHeaderBytes = 1024;
+
+std::string effective_shm_base() {
+#ifdef _WIN32
+    char buf[128]{};
+    const DWORD n = ::GetEnvironmentVariableA("OPENDVS_SHM_NAME", buf, sizeof(buf));
+    if (n > 0 && n < sizeof(buf)) return std::string(buf, n);
+#else
+    if (const char* env = std::getenv("OPENDVS_SHM_NAME"); env && env[0]) return env;
+#endif
+    return "OpenDVSShmV1";
+}
+} // namespace
 
 std::string ShmBridge::object_name(const std::string& base, bool global) {
 #ifdef _WIN32
@@ -77,7 +91,7 @@ bool ShmBridge::create(uint32_t sample_rate, uint16_t tx_channels, uint16_t rx_c
     const uint32_t capacity =
         static_cast<uint32_t>(static_cast<uint64_t>(sample_rate) * kRingCapacityMs / 1000);
     const size_t bytes = bytes_needed(capacity, tx_channels, rx_channels);
-    name_ = object_name("OpenDVSShmV1", global);
+    name_ = object_name(effective_shm_base(), global);
 
     HANDLE hMap = ::CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
                                        0, static_cast<DWORD>(bytes), name_.c_str());
@@ -97,7 +111,7 @@ bool ShmBridge::create(uint32_t sample_rate, uint16_t tx_channels, uint16_t rx_c
 
 bool ShmBridge::attach(bool global) {
     detach();
-    name_ = object_name("OpenDVSShmV1", global);
+    name_ = object_name(effective_shm_base(), global);
     HANDLE hMap = ::OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, name_.c_str());
     if (hMap == nullptr) return false;
     void* p = ::MapViewOfFile(hMap, FILE_MAP_ALL_ACCESS, 0, 0, 0);
@@ -144,7 +158,7 @@ bool ShmBridge::create(uint32_t sample_rate, uint16_t tx_channels, uint16_t rx_c
     const uint32_t capacity =
         static_cast<uint32_t>(static_cast<uint64_t>(sample_rate) * kRingCapacityMs / 1000);
     const size_t bytes = bytes_needed(capacity, tx_channels, rx_channels);
-    name_ = object_name();
+    name_ = object_name(effective_shm_base(), false);
     ::shm_unlink(name_.c_str());
     const int fd = ::shm_open(name_.c_str(), O_CREAT | O_EXCL | O_RDWR, 0666);
     if (fd < 0) return false;
@@ -172,7 +186,7 @@ bool ShmBridge::create(uint32_t sample_rate, uint16_t tx_channels, uint16_t rx_c
 bool ShmBridge::attach(bool global) {
     (void)global;
     detach();
-    name_ = object_name();
+    name_ = object_name(effective_shm_base(), false);
     const int fd = ::shm_open(name_.c_str(), O_RDWR, 0666);
     if (fd < 0) return false;
     struct stat st {};

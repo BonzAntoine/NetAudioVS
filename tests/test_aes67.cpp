@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <thread>
@@ -270,6 +271,11 @@ void test_jitter_buffer() {
 }
 
 void test_shm_bridge() {
+#ifdef _WIN32
+    ::_putenv_s("OPENDVS_SHM_NAME", "OpenDVSShmTestAes67");
+#else
+    ::setenv("OPENDVS_SHM_NAME", "OpenDVSShmTestAes67", 1);
+#endif
     dvs::ShmBridge creator;
     CHECK(creator.create(48000, 4, 2, 4));
     CHECK(creator.is_open());
