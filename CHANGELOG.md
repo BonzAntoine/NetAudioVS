@@ -2,6 +2,33 @@
 
 Semua perubahan penting pada proyek **OpenDVS** dicatat di dokumen ini.
 
+## [0.2.0] - 2026-12-07
+
+### Added
+- **Windows ASIO Driver (`OpenDVS_ASIO.dll`):**
+  - `drivers/windows/asio/OpenDvsAsioDriver.cpp`, `OpenDVSAsio.def`, `register_asio.cmd`, `unregister_asio.cmd`, dan `drivers/windows/CMakeLists.txt`: Driver ASIO 64-bit in-process COM yang menjembatani DAW Windows ke `ShmBridge` (`OpenDVSShmV1`), mendukung multi-channel `Int32LSB` hingga 64 channel TX/RX.
+- **Windows WDM WaveRT Virtual Audio Driver (`OpenDVS_WaveRT.sys`):**
+  - `include/dvs/wdm_ioctl.hpp`, `include/dvs/wdm_bridge.hpp`, `src/core/wdm_bridge.cpp`: Kontrak IOCTL Q31 (`\\.\OpenDVSWaveRT`, `IOCTL_OPENDVS_GET_STATUS`, `IOCTL_OPENDVS_EXCHANGE_AUDIO`) dan `WdmBridge` user-space yang terintegrasi ke `Aes67Engine`.
+  - `drivers/windows/wdm_wavert/` (`adapter.cpp`, `topology.cpp`, `wavert.cpp`, `common.hpp`, `OpenDVS_WaveRT.inf`, `OpenDVS_WaveRT.vcxproj`, `build_wdm.cmd`, `sign_and_install_wdm.cmd`): PortCls WaveRT miniport driver untuk Windows 10/11 (`Speakers` playback & `Line` capture 48 kHz 16-bit / 32-bit PCM).
+- **Windows WASAPI Bridge (Shared Mode & Loopback):**
+  - `include/dvs/wasapi_bridge.hpp` & `src/core/wasapi_bridge.cpp`: `WasapiBridge` untuk enumerasi endpoint Windows WASAPI (`IMMDeviceEnumerator`), capture mikrofon/line-in (`IAudioCaptureClient`), desktop playback loopback (`AUDCLNT_STREAMFLAGS_LOOPBACK`), dan playback (`IAudioRenderClient`) dengan konversi format/rate otomatis (`AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`).
+  - `src/cli/main.cpp`: Subcommand `opendvs wasapi-list` serta opsi `opendvs run`: `--wasapi-in <dev>`, `--wasapi-loopback [dev]`, dan `--wasapi-out <dev>`.
+  - `apps/windows/main.cpp`: Kontrol dropdown **WASAPI In (TX)** dan **WASAPI Out (RX)** di `OpenDVSControl.exe`.
+- **Windows Control Panel & Automated Installer (`dist/OpenDVS-Setup.exe`):**
+  - `apps/windows/main.cpp` (`OpenDVSControl.exe`): UI Win32 native untuk memilih NIC, channel TX/RX, latensi, test tone, `--rx-follow`, dan endpoint WASAPI.
+  - `installer/windows/` (`build_installer.cmd`, `wdm_setup.cpp`, `installer_ui.cpp`, `setup_sfx.cpp`, `setup_sfx.rc`, `requireAdmin.manifest`, `install_wdm.cmd`, `uninstall.cmd`): Build system & self-extracting installer ber-UAC yang menginstal `OpenDVS_ASIO.dll` (`regsvr32`), `OpenDVS_WaveRT.sys` (`pnputil` + `devcon`/SetupAPI root node), sertifikat Test Signing lokal, `opendvs.exe`, dan `OpenDVSControl.exe` ke `C:\Program Files\OpenDVS` serta Start Menu shortcut.
+- **Unit & Contract Tests Windows:**
+  - `tests/test_asio_driver.cpp`, `tests/test_wdm_contract.cpp`, dan `tests/test_wasapi_bridge.cpp`.
+
+### Changed
+- `CMakeLists.txt`: Menambahkan `OPENDVS_STATIC_RUNTIME` (`/MT` secara default untuk distribusi Windows portabel tanpa ketergantungan `VCRUNTIME140.dll`), target `OpenDVSControl`, `opendvs_wdm_setup`, `opendvs_setup_ui`, linking `ole32 avrt uuid` pada MSVC, serta registrasi `test_wdm_contract` dan `test_wasapi_bridge`.
+- `include/dvs/shm_bridge.hpp` & `src/core/shm_bridge.cpp`: Menambahkan opsi namespace `Global\` (`bool global = false`) untuk akses shared-memory lintas sesi di Windows.
+- `include/dvs/types.hpp`, `include/dvs/aes67_engine.hpp`, & `src/core/aes67_engine.cpp`: Mengintegrasikan `WdmBridge` dan `WasapiBridge` secara paralel bersama `ShmBridge` (ASIO) dalam loop `tx_tick` dan `rx_tick`.
+- `.gitignore` & `build_windows.cmd`: Menambahkan pengecualian output build Windows (`build-win-msvc/`, `dist/`, `drivers/windows/wdm_wavert/out/`, `*.zip`, `*.res`, `*.aps`) dan skrip build MSVC otomatis.
+
+### Fixed
+- Menghapus blok `[SignatureAttributes]` / `DRMLevel=1300` dari `drivers/windows/wdm_wavert/OpenDVS_WaveRT.inf` serta menyesuaikan discrete `KSDATARANGE_AUDIO` 16-bit/32-bit 48 kHz & `DataRangeIntersection` di `wavert.cpp` untuk driver *test-signed*.
+
 ## [0.1.1] - 2026-12-06
 
 ### Added

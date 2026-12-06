@@ -49,4 +49,14 @@ Release/
 *~
 .vscode/
 .idea/
-
+# External licensed SDKs / local build output
+/ASIOSDK/
+/ASIOSDK2.3/
+/build-win/
+/build-win-msvc/
+/dist/
+drivers/windows/wdm_wavert/out/
+installer/windows/payload.zip
+*.zip
+*.res
+*.aps
