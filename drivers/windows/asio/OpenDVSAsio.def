@@ -1,0 +1,6 @@
+LIBRARY OpenDVS_ASIO
+EXPORTS
+    DllGetClassObject
+    DllCanUnloadNow
+    DllRegisterServer
+    DllUnregisterServer
