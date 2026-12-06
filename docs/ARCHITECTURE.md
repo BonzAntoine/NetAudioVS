@@ -61,8 +61,8 @@ Dokumen ini menjelaskan arsitektur lintas platform (**macOS ≥ 12** dan **Windo
 | `ptp_clock` | Listener PTPv2 (`224.0.1.129` port `319`/`320`, Domain `0`), dukungan one-step & two-step (`Sync` + `Follow_Up`), PI servo alpha/beta filter, konversi `ptp_ns → rtp_timestamp`, serta optional leader fallback. | Selesai |
 | `sap_sdp` | Parser & generator paket SAP (`239.255.255.255:9875`) dan SDP AES67 (`L24/L16`, `a=ts-refclk`, `i=` label channel), cache stream remote, & auto-prune stream kedaluwarsa. | Selesai |
 | `rtp_audio` | Encoder/decoder header RTP + PCM float32 ↔ big-endian L16/L24/L32, serta `JitterBuffer` berbasis RTP timestamp dengan deteksi gap/underrun/overrun. | Selesai |
-| `shm_bridge` | Shared memory lock-free ring buffer antara driver audio OS dan daemon jaringan. | Rencana |
-| `aes67_engine` | Loop TX (1 ms pacing sinkron PTPv2 → RTP multicast `239.69.x.x`) dan loop RX (socket recv → unpack → `JitterBuffer` → `ShmBridge`). | Rencana |
+| `shm_bridge` | Shared memory lock-free ring buffer antara driver audio OS dan daemon jaringan. | Selesai (POSIX) |
+| `aes67_engine` | Loop TX (1 ms pacing sinkron PTPv2 → RTP multicast `239.69.x.x`) dan loop RX (socket recv → unpack → `JitterBuffer` → `ShmBridge`). | Selesai |
 
 ---
 
@@ -94,3 +94,4 @@ Agar kompatibel dengan `coreaudiod` sandbox di macOS dan Windows user/kernel bri
 3. Thread RX di `Aes67Engine` join grup multicast terkait, menerima paket UDP, unpack **L24 → float32**, lalu memasukkan ke `JitterBuffer` per route (target 4 / 6 / 10 ms).
 4. Engine menyalin output `JitterBuffer` sesuai channel mapping ke **RX Ring Buffer** di `ShmBridge`.
 5. Driver membaca dari RX Ring Buffer saat callback DAW meminta audio input.
+

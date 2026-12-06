@@ -66,6 +66,12 @@ Lihat detail lengkap di [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md).
   - [`drivers/macos_hal/`](drivers/macos_hal/) — CoreAudio HAL plug-in + manual install script
   - [`apps/macos/main.swift`](apps/macos/main.swift) — SwiftUI control panel
 
+- **Build + test (macOS 12.7.6):** `cmake -S . -B build -DOPENDVS_BUILD_MACOS_DRIVER=ON`, `cmake --build build`, `ctest --test-dir build --output-on-failure` — 2/2 lulus; plugin build & audio I/O diuji in-process.
+- **Arsitektur:** build menghasilkan universal binary (`x86_64` + `arm64`) untuk driver, daemon, dan app UI. Di M Series, HAL plug-in **harus** punya slice `arm64` — proses driver-service milik `coreaudiod` di Apple Silicon hanya arm64, dan Rosetta tidak menerjemahkan dylib ke dalam proses arm64.
+- **Install HAL system-wide** perlu `sudo`: `sudo ./drivers/macos_hal/install_macos_driver.sh`. Setelah itu OpenDVS seharusnya muncul di Audio MIDI Setup; install/load aktual belum diverifikasi.
+- UI dibuild dengan `./apps/macos/build_app.sh`, lalu `open apps/macos/OpenDVS.app`.
+
+
 - **Tahap berikutnya (belum dibuat):**
   - `drivers/windows/` — ASIO + WDM/WaveRT (butuh Windows + WDK)
 
@@ -75,3 +81,15 @@ Lihat detail lengkap di [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md).
 > - Driver HAL teruji in-process (`test_hal_plugin`); app SwiftUI ter-build dan berjalan.
 >
 > Belum terverifikasi: pemuatan driver oleh `coreaudiod` setelah install (butuh admin), dan uji nyata dengan Midas M32 / Dante Controller.
+
+---
+
+## Daftar Dokumentasi Penunjang
+
+1. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Desain komponen & aliran data real-time.
+2. [docs/PROTOCOL_AES67.md](docs/PROTOCOL_AES67.md) — Detail paket jaringan AES67 & kompatibilitas Dante.
+3. [docs/MIDAS_M32_SETUP.md](docs/MIDAS_M32_SETUP.md) — Konfigurasi M32 Live, DN32-DANTE, Dante Controller, dan switch jaringan gereja.
+4. [docs/PLATFORM_MACOS.md](docs/PLATFORM_MACOS.md) — Pengembangan & instalasi CoreAudio HAL plugin pada macOS ≥ 12.
+5. [docs/PLATFORM_WINDOWS.md](docs/PLATFORM_WINDOWS.md) — Pengembangan & instalasi ASIO + WDM/WaveRT pada Windows 10.
+6. [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) — Tracker progres & panduan testing.
+

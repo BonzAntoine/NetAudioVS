@@ -1,4 +1,4 @@
-# OpenDVS control app (SwiftUI). Layout mirrors a virtual soundcard panel:
+// OpenDVS control app (SwiftUI). Layout mirrors a virtual soundcard panel:
 // interface picker, channel counts, latency, Start/Stop and live status.
 // It drives the `opendvs` daemon binary; AES67/RTP lives in the daemon.
 import SwiftUI

@@ -222,3 +222,4 @@ int main(int argc, char** argv) {
     std::printf("test_hal_plugin: plug-in interface and audio path OK\n");
     return 0;
 }
+

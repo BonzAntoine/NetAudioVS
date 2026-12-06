@@ -70,3 +70,4 @@ Windows 10 x64 **menolak** memuat driver kernel `.sys` yang tidak ditandatangani
    ```
 
 > Jika suatu saat ingin mendistribusikan ke banyak PC tanpa mengaktifkan Test Mode, driver `.sys` harus ditandatangani lewat proses Microsoft Hardware Dev Center (EV Certificate + attestation signing).
+

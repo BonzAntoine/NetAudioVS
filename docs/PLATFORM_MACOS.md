@@ -39,6 +39,8 @@ OpenDVS.driver/
 
 ### Properti Penting di `AudioServerPlugIn`
 - **Factory Function:** `OpenDVS_Create` terdaftar di `Info.plist` pada key `CFPlugInFactories` dengan tipe interface `443ABAB8-E7B3-491A-B985-BEB9187030DB` (`kAudioServerPlugInTypeUUID`).
+- **Factory harus menerima UUID apa pun.** `coreaudiod` memanggil factory dengan `kAudioServerPlugInDriverInterfaceUUID` (`EEA5773D-…`), bukan type UUID. Kalau factory menolak dan mengembalikan `NULL`, host crash dengan `EXC_BAD_ACCESS` di `0x20` dan log menampilkan `Failed to load driver service!`.
+- **Bundle wajib ditandatangani.** Bundle tanpa tanda tangan ditolak; `install_macos_driver.sh` melakukan `codesign --sign -` (ad-hoc) setelah copy.
 - **Channel & Sample Rate:**
   - Default `48000.0 Hz` (mendukung `44100`, `48000`, `88200`, `96000` Hz sesuai tabel device).
   - Format stream internal CoreAudio: `kAudioFormatLinearPCM` `Float32` interleaved (atau non-interleaved), sesuai yang diekspos oleh DAW.
@@ -81,3 +83,4 @@ sudo killall coreaudiod
    sudo rm -rf /Library/Audio/Plug-Ins/HAL/OpenDVS.driver
    sudo killall coreaudiod
    ```
+

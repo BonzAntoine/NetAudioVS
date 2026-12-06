@@ -56,3 +56,4 @@ Dokumen ini mencatat status aktual setiap modul di repositori `/Users/louis/Docu
 - [ ] **TX ke M32:** Aliran `239.69.10.1` tampil biru di Dante Controller dan audio jernih masuk ke Midas M32 Live.
 - [ ] **RX dari M32:** AES67 Multicast Flow (dicentang AES67) dari DN32-DANTE terdeteksi via SAP/SDP dan masuk bersih ke input DAW di macOS/Windows.
 - [ ] **Ketahanan Buffer:** Uji opsi latensi `4 ms`, `6 ms`, dan `10 ms` pada beban `16×16` hingga `64×64` channel tanpa *xrun* berkepanjangan.
+

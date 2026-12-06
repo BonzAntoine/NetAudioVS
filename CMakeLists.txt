@@ -108,3 +108,4 @@ if(OPENDVS_BUILD_TESTS)
         add_test(NAME test_hal_plugin COMMAND test_hal_plugin $<TARGET_FILE:OpenDVSDriver>)
     endif()
 endif()
+

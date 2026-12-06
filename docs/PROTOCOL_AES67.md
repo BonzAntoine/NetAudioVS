@@ -80,3 +80,4 @@ Jika switch jaringan gereja menggunakan *managed switch* dengan QoS aktif:
 - **PTPv2 Event/Leader:** DSCP **`46` (EF / Expedited Forwarding)** atau `56` (CS7) — prioritas tertinggi.
 - **RTP Audio:** DSCP **`46` (EF)** atau **`34` (AF41)**.
 - Matikan **Energy Efficient Ethernet (EEE / Green Ethernet / 802.3az)** pada switch dan port Ethernet komputer karena EEE menyebabkan lonjakan latensi dan putus-nyambung *PTPv2 sync*.
+

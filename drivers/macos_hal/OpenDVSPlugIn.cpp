@@ -499,3 +499,4 @@ OSStatus STDMETHODCALLTYPE EndIOOperationImpl(AudioServerPlugInDriverRef, AudioO
                                               const AudioServerPlugInIOCycleInfo*) { return noErr; }
 
 } // namespace
+

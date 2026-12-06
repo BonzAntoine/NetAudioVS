@@ -79,3 +79,4 @@ Karena Dante Controller tidak bisa mengatur *Receive* pada perangkat AES67 pihak
   - Pastikan M32 dan OpenDVS sama-sama di **48 kHz**.
   - Naikkan buffer latensi OpenDVS dari `4 ms` ke `6 ms` atau `10 ms`.
   - Cek status PTPv2 di OpenDVS sudah `LOCKED` ke clock DN32-DANTE dan tidak terputus akibat kabel/EEE switch.
+
