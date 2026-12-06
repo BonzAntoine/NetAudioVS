@@ -11,16 +11,31 @@ struct NetworkInterface: Identifiable, Hashable {
 }
 
 final class Daemon: ObservableObject {
+    private enum Key {
+        static let iface = "opendvs.iface"
+        static let tx = "opendvs.txChannels"
+        static let rx = "opendvs.rxChannels"
+        static let latency = "opendvs.latency"
+        static let tone = "opendvs.tone"
+        static let toneChannel = "opendvs.toneChannel"
+        static let rxFollow = "opendvs.rxFollow"
+        static let ptpLeader = "opendvs.ptpLeader"
+        static let deviceName = "opendvs.deviceName"
+    }
+
+    private let defaults = UserDefaults.standard
+    private var loading = true
+
     @Published var interfaces: [NetworkInterface] = []
-    @Published var selected: String = ""
-    @Published var txChannels = 16
-    @Published var rxChannels = 16
-    @Published var latency = 4
-    @Published var tone = false
-    @Published var toneChannel = 1
-    @Published var rxFollow = true
-    @Published var ptpLeader = false
-    @Published var deviceName = "OpenDVS-Church"
+    @Published var selected: String = "" { didSet { save(selected, Key.iface) } }
+    @Published var txChannels = 16 { didSet { save(txChannels, Key.tx) } }
+    @Published var rxChannels = 16 { didSet { save(rxChannels, Key.rx) } }
+    @Published var latency = 4 { didSet { save(latency, Key.latency) } }
+    @Published var tone = false { didSet { save(tone, Key.tone) } }
+    @Published var toneChannel = 1 { didSet { save(toneChannel, Key.toneChannel) } }
+    @Published var rxFollow = true { didSet { save(rxFollow, Key.rxFollow) } }
+    @Published var ptpLeader = false { didSet { save(ptpLeader, Key.ptpLeader) } }
+    @Published var deviceName = "OpenDVS-Church" { didSet { save(deviceName, Key.deviceName) } }
 
     @Published var running = false
     @Published var status = "Idle"
@@ -33,7 +48,29 @@ final class Daemon: ObservableObject {
 
     init() {
         binary = Daemon.locateBinary()
+        loadSavedConfig()
+        loading = false
         refreshInterfaces()
+    }
+
+    private func loadSavedConfig() {
+        if let v = defaults.string(forKey: Key.iface) { selected = v }
+        if defaults.object(forKey: Key.tx) != nil { txChannels = max(1, defaults.integer(forKey: Key.tx)) }
+        if defaults.object(forKey: Key.rx) != nil { rxChannels = max(1, defaults.integer(forKey: Key.rx)) }
+        if defaults.object(forKey: Key.latency) != nil {
+            let l = defaults.integer(forKey: Key.latency)
+            if [4, 6, 10].contains(l) { latency = l }
+        }
+        if defaults.object(forKey: Key.tone) != nil { tone = defaults.bool(forKey: Key.tone) }
+        if defaults.object(forKey: Key.toneChannel) != nil { toneChannel = max(1, defaults.integer(forKey: Key.toneChannel)) }
+        if defaults.object(forKey: Key.rxFollow) != nil { rxFollow = defaults.bool(forKey: Key.rxFollow) }
+        if defaults.object(forKey: Key.ptpLeader) != nil { ptpLeader = defaults.bool(forKey: Key.ptpLeader) }
+        if let name = defaults.string(forKey: Key.deviceName), !name.isEmpty { deviceName = name }
+    }
+
+    private func save(_ value: Any, _ key: String) {
+        guard !loading else { return }
+        defaults.set(value, forKey: key)
     }
 
     static func locateBinary() -> String {
@@ -53,7 +90,15 @@ final class Daemon: ObservableObject {
             }
         }
         interfaces = found
-        if selected.isEmpty { selected = found.first(where: { $0.up })?.address ?? "" }
+        let savedIface = defaults.string(forKey: Key.iface) ?? ""
+        if !selected.isEmpty && found.contains(where: { $0.address == selected }) {
+            return
+        }
+        if !savedIface.isEmpty && found.contains(where: { $0.address == savedIface }) {
+            selected = savedIface
+        } else {
+            selected = found.first(where: { $0.up })?.address ?? found.first?.address ?? ""
+        }
     }
 
     static func capture(_ path: String, _ args: [String]) -> String {
@@ -135,13 +180,30 @@ final class Daemon: ObservableObject {
     }
 }
 
+private struct WindowFrameAutosave: NSViewRepresentable {
+    let name: String
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            if let window = view.window, window.frameAutosaveName != name {
+                window.setFrameUsingName(name)
+                window.setFrameAutosaveName(name)
+            }
+        }
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
 @main
 struct OpenDVSApp: App {
     @StateObject private var daemon = Daemon()
 
     var body: some Scene {
         WindowGroup {
-            PanelView(daemon: daemon).frame(minWidth: 640, minHeight: 590)
+            PanelView(daemon: daemon)
+                .frame(minWidth: 640, minHeight: 590)
+                .background(WindowFrameAutosave(name: "OpenDVSControlPanel"))
         }
     }
 }

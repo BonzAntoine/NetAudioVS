@@ -2,17 +2,6 @@
 
 Semua perubahan penting pada proyek **OpenDVS** dicatat di dokumen ini.
 
-## [0.2.1] - 2026-12-07
-
-### Added
-- **Cross-Platform Mac ↔ Windows Sync Workflow:**
-  - `.gitattributes`: Normalisasi line ending lintas OS (`LF` untuk `.sh` & source code, `CRLF` untuk `.cmd`/`.bat`/`.ps1`/`.inf`/`.vcxproj`/`.rc`/`.manifest`).
-  - `scripts/sync.sh` & `scripts/sync.ps1`: Helper sync Git aman (`pull --rebase --autostash` dengan deteksi konflik, 1-command `push`, mode opsional two-way `auto`, serta installer background job `launchd` untuk macOS dan Task Scheduler untuk Windows).
-  - `docs/SYNC_WORKFLOW.md`: Panduan setup dan alur kerja sinkronisasi Mac ↔ Windows melalui GitHub.
-
-### Fixed
-- Memulihkan permission executable (`+x`) pada `apps/macos/build_app.sh`.
-
 ## [0.2.0] - 2026-12-07
 
 ### Added
@@ -26,8 +15,8 @@ Semua perubahan penting pada proyek **OpenDVS** dicatat di dokumen ini.
 - **CLI & PTPv2 Leader Fallback (`--ptp-leader`):**
   - `src/cli/main.cpp`: Subcommand `opendvs wasapi-list` serta opsi `opendvs run`: `--ptp-leader` (mengaktifkan `ptp_leader_fallback` agar OpenDVS menjadi PTPv2 Grandmaster jika belum ada clock Dante di LAN), `--wasapi-in <dev>`, `--wasapi-loopback [dev]`, dan `--wasapi-out <dev>`.
 - **Control Panel Windows & macOS Feature Parity:**
-  - `apps/windows/main.cpp` (`OpenDVSControl.exe`): UI Win32 native dengan pilihan NIC + tombol Refresh, **Device name** (`--name`), channel TX/RX, latensi, **1 kHz test tone + Tone ch** (`--tone-ch`), `--rx-follow`, checkbox **PTP Leader fallback** (`--ptp-leader`), dan dropdown **WASAPI In (TX)** / **WASAPI Out (RX)**.
-  - `apps/macos/main.swift` & `apps/macos/build_app.sh` (`OpenDVS.app`): Menambahkan toggle **PTP Leader fallback** (`--ptp-leader`), kontrol **Tone channel** (`--tone-ch`), badge status PTP (`LOCKED` / `LEADER` / `free`), tampilan diagnostik `RX skip:`, input `Device name`, serta build Universal Binary (`x86_64;arm64`).
+  - `apps/windows/main.cpp` (`OpenDVSControl.exe`): UI Win32 native dengan pilihan NIC + tombol Refresh, **Device name** (`--name`), channel TX/RX, latensi, **1 kHz test tone + Tone ch** (`--tone-ch`), `--rx-follow`, checkbox **PTP Leader fallback** (`--ptp-leader`), dropdown **WASAPI In (TX)** / **WASAPI Out (RX)**, serta auto-save & restore seluruh konfigurasi dan posisi jendela (`%APPDATA%\OpenDVS\config.ini`).
+  - `apps/macos/main.swift` & `apps/macos/build_app.sh` (`OpenDVS.app`): Menambahkan toggle **PTP Leader fallback** (`--ptp-leader`), kontrol **Tone channel** (`--tone-ch`), badge status PTP (`LOCKED` / `LEADER` / `free`), tampilan diagnostik `RX skip:`, input `Device name`, auto-save & restore konfigurasi (`UserDefaults` + `frameAutosaveName`), serta build Universal Binary (`x86_64;arm64`).
 - **Windows Automated Installer (`dist/OpenDVS-Setup.exe`):**
   - `installer/windows/` (`build_installer.cmd`, `wdm_setup.cpp`, `installer_ui.cpp`, `setup_sfx.cpp`, `setup_sfx.rc`, `requireAdmin.manifest`, `install_wdm.cmd`, `uninstall.cmd`): Build system & self-extracting installer ber-UAC yang menginstal `OpenDVS_ASIO.dll` (`regsvr32`), `OpenDVS_WaveRT.sys` (`pnputil` + SetupAPI root node), sertifikat Test Signing lokal, `opendvs.exe`, dan `OpenDVSControl.exe` ke `C:\Program Files\OpenDVS` serta Start Menu shortcut.
 - **Unit & Contract Tests:**
