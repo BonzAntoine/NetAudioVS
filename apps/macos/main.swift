@@ -17,7 +17,9 @@ final class Daemon: ObservableObject {
     @Published var rxChannels = 16
     @Published var latency = 4
     @Published var tone = false
+    @Published var toneChannel = 1
     @Published var rxFollow = true
+    @Published var ptpLeader = false
     @Published var deviceName = "OpenDVS-Church"
 
     @Published var running = false
@@ -25,6 +27,7 @@ final class Daemon: ObservableObject {
     @Published var ptp = "free"
 
     @Published var routes: [String] = []
+    @Published var skipNotes: [String] = []
     private var process: Process?
     let binary: String
 
@@ -68,12 +71,19 @@ final class Daemon: ObservableObject {
 
     func start() {
         guard !running, !selected.isEmpty else { return }
+        routes.removeAll()
+        skipNotes.removeAll()
         let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
         var args = ["run", "--iface", selected, "--tx", "\(txChannels)", "--rx", "\(rxChannels)",
                     "--latency", "\(latency)"]
         if !name.isEmpty { args += ["--name", name] }
-        if tone { args.append("--tone") }
+        if tone {
+            args.append("--tone")
+            let clampedCh = min(max(toneChannel, 1), max(txChannels, 1))
+            args += ["--tone-ch", "\(clampedCh)"]
+        }
         if rxFollow { args.append("--rx-follow") }
+        if ptpLeader { args.append("--ptp-leader") }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: binary)
         p.arguments = args
@@ -103,6 +113,10 @@ final class Daemon: ObservableObject {
                 let entry = s.trimmingCharacters(in: .whitespaces)
                 if !entry.isEmpty && !routes.contains(entry) { routes.append(entry) }
             }
+            if s.contains("RX skip:") {
+                let entry = s.trimmingCharacters(in: .whitespaces)
+                if !entry.isEmpty && !skipNotes.contains(entry) { skipNotes.append(entry) }
+            }
             if let range = s.range(of: "ptp=") {
                 let tail = String(s[range.upperBound...])
                 ptp = String(tail.split(separator: " ").first ?? "free")
@@ -114,7 +128,9 @@ final class Daemon: ObservableObject {
         process?.terminate()
         process = nil
         running = false
+        ptp = "free"
         routes.removeAll()
+        skipNotes.removeAll()
         status = "Stopped"
     }
 }
@@ -125,7 +141,7 @@ struct OpenDVSApp: App {
 
     var body: some Scene {
         WindowGroup {
-            PanelView(daemon: daemon).frame(minWidth: 640, minHeight: 540)
+            PanelView(daemon: daemon).frame(minWidth: 640, minHeight: 590)
         }
     }
 }
@@ -257,6 +273,17 @@ struct PanelView: View {
             }
             .toggleStyle(.switch)
             .disabled(daemon.running)
+            if daemon.tone {
+                HStack {
+                    Text("Tone channel").foregroundColor(.secondary)
+                    Spacer()
+                    Stepper("Ch \(daemon.toneChannel)", value: $daemon.toneChannel, in: 1...max(daemon.txChannels, 1))
+                        .fixedSize()
+                }
+                .padding(10)
+                .background(raised, in: RoundedRectangle(cornerRadius: 7))
+                .disabled(daemon.running)
+            }
         }
     }
 
@@ -280,6 +307,15 @@ struct PanelView: View {
                 }
                 .padding(.leading, 12)
             }
+            if !daemon.skipNotes.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(daemon.skipNotes, id: \.self) { note in
+                        Text(note).font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(.orange)
+                    }
+                }
+                .padding(.leading, 12)
+            }
         }
     }
 
@@ -291,13 +327,30 @@ struct PanelView: View {
                 Spacer()
                 Text(daemon.ptp.uppercased())
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundColor(daemon.ptp == "LOCKED" ? .green : .orange)
+                    .foregroundColor(ptpColor(daemon.ptp))
             }
+            Toggle(isOn: $daemon.ptpLeader) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("PTP Leader fallback")
+                    Text("Act as PTPv2 Grandmaster when no external Dante clock is on the LAN.")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+            .disabled(daemon.running)
             Text(daemon.status)
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(.secondary)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func ptpColor(_ state: String) -> Color {
+        switch state.uppercased() {
+        case "LOCKED": return .green
+        case "LEADER": return .blue
+        default: return .orange
         }
     }
 

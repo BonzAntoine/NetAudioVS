@@ -9,10 +9,12 @@
 
 #include "dvs/types.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -341,6 +343,30 @@ void test_plan_tx_flows() {
     CHECK(Aes67Engine::plan_tx_flows(0).empty());
 }
 
+void test_ptp_leader_fallback() {
+    dvs::NetSocket::init_networking();
+    dvs::PtpClock ptp;
+    CHECK(ptp.start("127.0.0.1", dvs::kAes67PtpDomain, true));
+    for (int i = 0; i < 30 && !ptp.status().is_leader; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    const auto st = ptp.status();
+    CHECK(st.is_leader);
+    CHECK(st.locked);
+    CHECK(ptp.current_ptp_ns() > 0);
+
+    // An external one-step Sync from another Grandmaster must demote leader fallback.
+    const auto ext_sync = make_ptp(0x0, 0x0000, 1700000000ULL, 100000000u);
+    ptp.handle_packet(ext_sync.data(), ext_sync.size(), dvs::steady_clock_ns());
+    const auto locked_st = ptp.status();
+    CHECK(locked_st.locked);
+    CHECK(!locked_st.is_leader);
+    CHECK(locked_st.grandmaster_id == "00-1D-C1-FF-FE-00-00-01");
+
+    ptp.stop();
+    dvs::NetSocket::shutdown_networking();
+}
+
 } // namespace
 
 int main() {
@@ -352,6 +378,7 @@ int main() {
     test_jitter_buffer();
     test_shm_bridge();
     test_plan_tx_flows();
+    test_ptp_leader_fallback();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "test_aes67: %d check(s) failed\n", g_failures);
@@ -360,4 +387,3 @@ int main() {
     std::printf("test_aes67: all core checks passed\n");
     return 0;
 }
-

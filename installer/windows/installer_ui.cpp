@@ -255,9 +255,9 @@ void run_installation(InstallOptions opts) {
     }
 
     const std::wstring uninstKey = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OpenDVS";
-    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayName", L"OpenDVS Virtual Soundcard (ASIO + WDM)");
+    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayName", L"OpenDVS Virtual Soundcard (ASIO + WDM + WASAPI)");
     set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"Publisher", L"OpenDVS");
-    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayVersion", L"0.1.0");
+    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayVersion", L"0.2.0");
     set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"InstallLocation", installDir);
     set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"UninstallString", L"\"" + installDir + L"\\uninstall.cmd\"");
     set_reg_dword(HKEY_LOCAL_MACHINE, uninstKey, L"NoModify", 1);
@@ -345,7 +345,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return c;
         };
         mk(L"STATIC", L"Select components to install automatically:", 0, 16, 14, 480, 20, 0);
-        g_chkCore = mk(L"BUTTON", L"OpenDVS Control Panel & AES67 Daemon (C:\\Program Files\\OpenDVS)", BS_AUTOCHECKBOX, 20, 38, 480, 22, ID_CHK_CORE);
+        g_chkCore = mk(L"BUTTON", L"OpenDVS Control Panel, WASAPI Bridge & AES67 Daemon (C:\\Program Files\\OpenDVS)", BS_AUTOCHECKBOX, 20, 38, 480, 22, ID_CHK_CORE);
         g_chkAsio = mk(L"BUTTON", L"OpenDVS ASIO Driver (for Reaper, Cubase, Studio One, etc.)", BS_AUTOCHECKBOX, 20, 62, 480, 22, ID_CHK_ASIO);
         g_chkWdm = mk(L"BUTTON", L"OpenDVS WDM WaveRT Driver (Windows Sound / OBS / Browser)", BS_AUTOCHECKBOX, 20, 86, 480, 22, ID_CHK_WDM);
         g_chkShortcut = mk(L"BUTTON", L"Create Desktop/Start Menu Shortcuts & Allow Firewall", BS_AUTOCHECKBOX, 20, 110, 480, 22, ID_CHK_SHORTCUT);

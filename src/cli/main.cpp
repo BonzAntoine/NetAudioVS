@@ -42,6 +42,7 @@ void print_usage() {
         "      --latency <ms>     4 | 6 | 10 (default 4)\n"
         "      --rate <hz>        Sample rate (default 48000)\n"
         "      --name <text>      Device name shown in Dante Controller\n"
+        "      --ptp-leader       Act as PTPv2 Grandmaster if no external clock exists\n"
         "      --tone             Send a 1 kHz test tone instead of shared-memory audio\n"
         "      --tone-ch <n>      1-based channel for the test tone (default 1)\n"
         "      --tx-flow <ip:port:start:count>   Add a TX flow (repeatable)\n"
@@ -182,6 +183,7 @@ int cmd_run(int argc, char** argv) {
             else { std::fprintf(stderr, "--latency must be 4, 6 or 10\n"); return 2; }
         } else if (arg == "--rate") config.sample_rate = static_cast<uint32_t>(std::atoi(next("--rate").c_str()));
         else if (arg == "--name") config.device_name = next("--name");
+        else if (arg == "--ptp-leader") config.ptp_leader_fallback = true;
         else if (arg == "--tone") config.test_tone_enabled = true;
         else if (arg == "--tone-ch") config.test_tone_channel = static_cast<uint16_t>(std::max(0, std::atoi(next("--tone-ch").c_str()) - 1));
         else if (arg == "--seconds") seconds = std::atoi(next("--seconds").c_str());
@@ -259,6 +261,9 @@ int cmd_run(int argc, char** argv) {
                     route.local_start_channel + 1, route.local_start_channel + route.channel_count);
     }
     if (rx_follow) std::printf("  RX follow: ON (auto-subscribing discovered AES67 flows)\n");
+    if (config.ptp_leader_fallback) {
+        std::printf("  PTP clock: LEADER fallback ON (becomes PTPv2 Grandmaster if no external clock)\n");
+    }
     if (!config.wasapi_in_device.empty()) {
         std::printf("  WASAPI IN %s <- %s\n",
                     config.wasapi_in_loopback ? "(loopback)" : "(capture)",
