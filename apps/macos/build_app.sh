@@ -13,7 +13,6 @@ fi
 
 # Keep the UI slice in step with the universal CMake daemon/driver build.
 archs="$(lipo -archs "$build_dir/opendvs")"
-
 slices=()
 for arch in $archs; do
     case "$arch" in

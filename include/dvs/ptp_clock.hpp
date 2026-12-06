@@ -3,6 +3,7 @@
 #include "dvs/net_socket.hpp"
 #include "dvs/types.hpp"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -42,20 +43,10 @@ public:
     bool start(const std::string& iface_ip, uint8_t domain = kAes67PtpDomain, bool leader_fallback = false);
     void stop();
 
-    // Returns estimated PTP media clock nanoseconds at current instant
     uint64_t current_ptp_ns() const;
-
-    // Converts PTP nanoseconds to 32-bit RTP media timestamp at given sample rate
     static uint32_t ptp_ns_to_rtp_timestamp(uint64_t ptp_ns, uint32_t sample_rate);
-
-    // Format clock identity as IEEE 1588-2008 hex string (e.g. "00-1D-C1-FF-FE-00-00-01")
     static std::string format_clock_id(const std::array<uint8_t, 8>& id);
-
-    // Parse PTPv2 packet header & originTimestamp (returns false if invalid or non-PTPv2)
-    static bool parse_ptp_message(const uint8_t* buf, size_t len,
-                                  PtpPacketHeader& hdr, uint64_t& timestamp_ns);
-
-    // Feed a received PTPv2 message (exposed for unit testing & socket threads)
+    static bool parse_ptp_message(const uint8_t* buf, size_t len, PtpPacketHeader& hdr, uint64_t& timestamp_ns);
     void handle_packet(const uint8_t* buf, size_t len, uint64_t local_recv_ns);
 
     PtpStatus status() const;
@@ -91,7 +82,7 @@ private:
     bool has_pending_sync_ = false;
 
     int64_t offset_ns_ = 0;
-    double freq_ratio_ = 1.0; // Estimated PTP / local rate
+    double freq_ratio_ = 1.0;
     uint64_t last_servo_local_ns_ = 0;
     uint64_t sync_count_ = 0;
     uint64_t last_sync_ms_ = 0;
