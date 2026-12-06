@@ -2,6 +2,17 @@
 
 Semua perubahan penting pada proyek **OpenDVS** dicatat di dokumen ini.
 
+## [0.2.1] - 2026-12-07
+
+### Added
+- **Cross-Platform Mac ↔ Windows Sync Workflow:**
+  - `.gitattributes`: Normalisasi line ending lintas OS (`LF` untuk `.sh` & source code, `CRLF` untuk `.cmd`/`.bat`/`.ps1`/`.inf`/`.vcxproj`/`.rc`/`.manifest`).
+  - `scripts/sync.sh` & `scripts/sync.ps1`: Helper sync Git aman (`pull --rebase --autostash` dengan deteksi konflik, 1-command `push`, mode opsional two-way `auto`, serta installer background job `launchd` untuk macOS dan Task Scheduler untuk Windows).
+  - `docs/SYNC_WORKFLOW.md`: Panduan setup dan alur kerja sinkronisasi Mac ↔ Windows melalui GitHub.
+
+### Fixed
+- Memulihkan permission executable (`+x`) pada `apps/macos/build_app.sh`.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

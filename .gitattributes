@@ -1,0 +1,16 @@
+# Normalize line endings across macOS and Windows
+* text=auto eol=lf
+
+# Shell scripts must stay LF to run on macOS/Linux
+*.sh text eol=lf
+
+# Windows scripts, manifests, and Visual Studio/WDK files
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.inf text eol=crlf
+*.vcxproj text eol=crlf
+*.sln text eol=crlf
+*.def text eol=crlf
+*.rc text eol=crlf
+*.manifest text eol=crlf
