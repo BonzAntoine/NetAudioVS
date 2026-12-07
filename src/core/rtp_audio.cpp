@@ -185,6 +185,8 @@ void JitterBuffer::reset() {
     write_pos_ = 0;
     read_pos_ = 0;
     primed_ = false;
+    fade_in_pending_ = false;
+    fade_in_pos_ = 0;
     has_last_ts_ = false;
     last_end_ts_ = 0;
     underruns_ = 0;
@@ -247,17 +249,30 @@ bool JitterBuffer::pull_frames(float* out_interleaved, uint32_t frames) {
 
     uint32_t avail = buffered_frames();
     if (avail < frames) {
-        // Partial or full underrun: re-prime smoothly
-        uint32_t copy_f = avail;
+        // Partial or full underrun: ramp out any remaining samples smoothly to avoid hard pops.
+        const uint32_t copy_f = avail;
         for (uint32_t f = 0; f < copy_f; ++f) {
             uint64_t idx = (read_pos_ % capacity_frames_) * channels_;
             std::memcpy(out_interleaved + static_cast<size_t>(f) * channels_, &ring_[idx],
                         sizeof(float) * channels_);
             read_pos_++;
         }
-        std::fill_n(out_interleaved + static_cast<size_t>(copy_f) * channels_,
-                    static_cast<size_t>(frames - copy_f) * channels_, 0.0f);
+        if (copy_f == 0) {
+            std::fill_n(out_interleaved, total, 0.0f);
+        } else {
+            const float* last = out_interleaved + static_cast<size_t>(copy_f - 1) * channels_;
+            const uint32_t tail = frames - copy_f;
+            for (uint32_t f = 0; f < tail; ++f) {
+                const float gain = static_cast<float>(tail - f) / static_cast<float>(tail + 1);
+                float* dst = out_interleaved + static_cast<size_t>(copy_f + f) * channels_;
+                for (uint16_t c = 0; c < channels_; ++c) {
+                    dst[c] = last[c] * gain;
+                }
+            }
+        }
         primed_ = false;
+        fade_in_pending_ = true;
+        fade_in_pos_ = 0;
         underruns_++;
         return false;
     }
@@ -267,6 +282,19 @@ bool JitterBuffer::pull_frames(float* out_interleaved, uint32_t frames) {
         std::memcpy(out_interleaved + static_cast<size_t>(f) * channels_, &ring_[idx],
                     sizeof(float) * channels_);
         read_pos_++;
+    }
+    if (fade_in_pending_) {
+        for (uint32_t f = 0; f < frames && fade_in_pos_ < kFadeInFrames; ++f, ++fade_in_pos_) {
+            const float gain = (static_cast<float>(fade_in_pos_) + 0.5f) / static_cast<float>(kFadeInFrames);
+            float* dst = out_interleaved + static_cast<size_t>(f) * channels_;
+            for (uint16_t c = 0; c < channels_; ++c) {
+                dst[c] *= gain;
+            }
+        }
+        if (fade_in_pos_ >= kFadeInFrames) {
+            fade_in_pending_ = false;
+            fade_in_pos_ = 0;
+        }
     }
     return true;
 }

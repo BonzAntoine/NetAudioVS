@@ -32,6 +32,7 @@ struct State {
     std::atomic<UInt32> bufferFrames{kZeroTimeStampPeriod};
     std::atomic<UInt32> negotiatedInCh{kDefaultChannels};
     std::atomic<UInt32> negotiatedOutCh{kDefaultChannels};
+    std::atomic<bool> rxPrimed{false};
     std::vector<float> rxScratch;
     std::vector<float> txScratch;
     Float64 anchorSample = 0;
@@ -438,6 +439,7 @@ OSStatus STDMETHODCALLTYPE StartIOImpl(AudioServerPlugInDriverRef, AudioObjectID
     if (g.ioClients.fetch_add(1) == 0) {
         // Re-attach on IO start so restarting the daemon never leaves us on an unlinked mmap.
         g.shm.attach();
+        g.rxPrimed.store(false, std::memory_order_relaxed);
         g.anchorSample = 0;
         g.anchorHost = mach_absolute_time();
         ++g.seed;
@@ -501,11 +503,23 @@ OSStatus STDMETHODCALLTYPE DoIOOperationImpl(AudioServerPlugInDriverRef, AudioOb
         if (stream_id != kStreamInID) { std::memset(main_buffer, 0, samples * sizeof(Float32)); return noErr; }
         if (!g.shm.is_open()) g.shm.attach();
         if (g.shm.is_open()) {
+            const UInt32 safeFrames = std::min<UInt32>(frames, kMaxBufferFrames);
+            const UInt32 primeFrames = std::max<UInt32>(safeFrames, 576);
+            const UInt32 buffered = g.shm.rx_buffered_frames();
+            bool primed = g.rxPrimed.load(std::memory_order_relaxed);
+            if (!primed && buffered >= primeFrames) {
+                primed = true;
+                g.rxPrimed.store(true, std::memory_order_relaxed);
+            } else if (primed && buffered < safeFrames) {
+                primed = false;
+                g.rxPrimed.store(false, std::memory_order_relaxed);
+            }
             const UInt32 shmCh = g.shm.rx_channels();
-            if (shmCh == channels) {
+            if (!primed) {
+                std::memset(main_buffer, 0, samples * sizeof(Float32));
+            } else if (shmCh == channels) {
                 g.shm.read_rx(static_cast<float*>(main_buffer), frames);
             } else if (shmCh > 0 && shmCh <= dvs::kMaxChannels && !g.rxScratch.empty()) {
-                const UInt32 safeFrames = std::min<UInt32>(frames, kMaxBufferFrames);
                 g.shm.read_rx(g.rxScratch.data(), safeFrames);
                 auto* out = static_cast<float*>(main_buffer);
                 std::memset(out, 0, samples * sizeof(Float32));
@@ -521,6 +535,7 @@ OSStatus STDMETHODCALLTYPE DoIOOperationImpl(AudioServerPlugInDriverRef, AudioOb
             }
             g.shm.note_driver_heartbeat();
         } else {
+            g.rxPrimed.store(false, std::memory_order_relaxed);
             std::memset(main_buffer, 0, samples * sizeof(Float32));
         }
     } else {

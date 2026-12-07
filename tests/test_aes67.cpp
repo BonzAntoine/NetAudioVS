@@ -499,6 +499,61 @@ void test_multichannel_zero_alloc_scaling() {
     }
 }
 
+void test_jitter_buffer_declick_ramp() {
+    dvs::JitterBuffer jitter;
+    jitter.configure(2, 48000, 4); // 4 ms == 192 frames
+
+    // Prime with 4 packets of constant 0.8f signal, then push one partial extra (20 frames).
+    std::vector<float> pkt(48 * 2, 0.8f);
+    for (uint32_t p = 0; p < 4; ++p) jitter.push_packet(p * 48, pkt.data(), 48);
+    std::vector<float> partial(20 * 2, 0.8f);
+    jitter.push_packet(4 * 48, partial.data(), 20);
+    CHECK(jitter.buffered_frames() == 212);
+
+    std::vector<float> out(48 * 2, 0.0f);
+    for (int i = 0; i < 4; ++i) CHECK(jitter.pull_frames(out.data(), 48));
+    CHECK(jitter.buffered_frames() == 20);
+
+    // Partial underrun: returns false, copies 20 frames, and monotonically fades out tail (no step drop).
+    CHECK(!jitter.pull_frames(out.data(), 48));
+    CHECK(jitter.underruns() == 1);
+    CHECK_NEAR(out[0], 0.8f, 1e-6);
+    CHECK_NEAR(out[19 * 2], 0.8f, 1e-6);
+    CHECK(out[20 * 2] > out[47 * 2]);
+    CHECK(out[47 * 2] > 0.0f && out[47 * 2] < 0.1f);
+
+    // Re-prime after underrun: first frame fades in softly toward 0.8f rather than jumping to 0.8f.
+    for (uint32_t p = 0; p < 4; ++p) jitter.push_packet(212 + p * 48, pkt.data(), 48);
+    CHECK(jitter.pull_frames(out.data(), 48));
+    CHECK(out[0] > 0.0f && out[0] < 0.1f);
+    CHECK_NEAR(out[47 * 2], 0.8f, 1e-6);
+}
+
+void test_shm_buffered_counts() {
+#ifdef _WIN32
+    ::_putenv_s("OPENDVS_SHM_NAME", "OpenDVSShmTestCounts");
+#else
+    ::setenv("OPENDVS_SHM_NAME", "OpenDVSShmTestCounts", 1);
+#endif
+    dvs::ShmBridge shm;
+    CHECK(shm.create(48000, 2, 2, 4));
+    CHECK(shm.tx_buffered_frames() == 0);
+    CHECK(shm.rx_buffered_frames() == 0);
+
+    std::vector<float> frames(512 * 2, 0.25f);
+    shm.write_tx(frames.data(), 512);
+    shm.write_rx(frames.data(), 512);
+    CHECK(shm.tx_buffered_frames() == 512);
+    CHECK(shm.rx_buffered_frames() == 512);
+
+    std::vector<float> out(48 * 2, 0.0f);
+    CHECK(shm.read_tx(out.data(), 48) == 48);
+    CHECK(shm.read_rx(out.data(), 48) == 48);
+    CHECK(shm.tx_buffered_frames() == 464);
+    CHECK(shm.rx_buffered_frames() == 464);
+    shm.detach();
+}
+
 } // namespace
 
 int main() {
@@ -508,7 +563,9 @@ int main() {
     test_sap_roundtrip();
     test_rtp_codec();
     test_jitter_buffer();
+    test_jitter_buffer_declick_ramp();
     test_shm_bridge();
+    test_shm_buffered_counts();
     test_plan_tx_flows();
     test_rx_sequence_tracking();
     test_tx_timestamp_progression();

@@ -154,6 +154,10 @@ IMMDevice* find_device(IMMDeviceEnumerator* enumerator, EDataFlow flow, const st
     return matched;
 }
 
+inline uint32_t calc_rx_prime_frames(uint32_t sample_rate, uint32_t latency_ms) {
+    return std::max<uint32_t>(sample_rate / 250, (sample_rate * std::max<uint32_t>(latency_ms, 4)) / 1000);
+}
+
 struct FloatRing {
     std::mutex mu;
     std::vector<float> buf;
@@ -161,6 +165,7 @@ struct FloatRing {
     uint32_t capacity = 0;
     uint32_t prime_frames = 0;
     bool primed = true;
+    uint32_t fade_rem = 0;
     uint64_t write_pos = 0;
     uint64_t read_pos = 0;
 
@@ -170,6 +175,7 @@ struct FloatRing {
         capacity = capFrames;
         prime_frames = primeFrames;
         primed = (primeFrames == 0);
+        fade_rem = 0;
         buf.assign(static_cast<size_t>(capFrames) * ch, 0.0f);
         write_pos = 0;
         read_pos = 0;
@@ -238,8 +244,15 @@ struct FloatRing {
             const float* src = &buf[static_cast<size_t>(read_pos % capacity) * channels];
             float* out = dst + static_cast<size_t>(f) * dstChannels;
             std::fill_n(out, dstChannels, 0.0f);
+            float gain = 1.0f;
+            if (fade_rem > 0) {
+                constexpr uint32_t kFadeLen = 32;
+                const uint32_t done = (kFadeLen >= fade_rem) ? (kFadeLen - fade_rem) : 0;
+                gain = (static_cast<float>(done) + 0.5f) / static_cast<float>(kFadeLen);
+                --fade_rem;
+            }
             for (uint16_t c = 0; c < copyCh; ++c) {
-                out[c] = src[c];
+                out[c] = src[c] * gain;
             }
             ++read_pos;
         }
@@ -248,7 +261,10 @@ struct FloatRing {
 
     void reset_prime() {
         std::lock_guard<std::mutex> lk(mu);
-        if (prime_frames > 0) primed = false;
+        if (prime_frames > 0) {
+            primed = false;
+            fade_rem = 32;
+        }
     }
 };
 
@@ -280,7 +296,10 @@ void unpack_to_float(const BYTE* src, SampleKind kind, uint32_t samples, float* 
 
 void pack_from_float(const float* src, SampleKind kind, uint32_t samples, BYTE* dst) {
     if (kind == SampleKind::Float32) {
-        std::memcpy(dst, src, static_cast<size_t>(samples) * sizeof(float));
+        auto* p = reinterpret_cast<float*>(dst);
+        for (uint32_t i = 0; i < samples; ++i) {
+            p[i] = std::clamp(src[i], -1.0f, 1.0f);
+        }
     } else if (kind == SampleKind::Int16) {
         auto* p = reinterpret_cast<int16_t*>(dst);
         for (uint32_t i = 0; i < samples; ++i) {
@@ -457,7 +476,7 @@ struct WasapiBridge::Impl {
         WAVEFORMATEXTENSIBLE targetFmt = make_float32_format(
             cfg.sample_rate, mixFmt ? mixFmt->nChannels : static_cast<uint16_t>(2));
 
-        const REFERENCE_TIME dur = static_cast<REFERENCE_TIME>(std::max<uint32_t>(cfg.latency_ms, 10)) * 20000LL;
+        const REFERENCE_TIME dur = static_cast<REFERENCE_TIME>(std::max<uint32_t>(cfg.latency_ms, 15)) * 20000LL;
         DWORD autoFlags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
 
         bool usingAuto = false;
@@ -484,7 +503,11 @@ struct WasapiBridge::Impl {
         }
 
         std::vector<float> tmp(static_cast<size_t>(bufFrames) * devCh, 0.0f);
-        const UINT32 lowWater = std::min<UINT32>(bufFrames / 2, std::max<UINT32>(cfg.sample_rate / 200, 240));
+        const UINT32 rxPrimeFrames = calc_rx_prime_frames(cfg.sample_rate, cfg.latency_ms);
+        // Keep lowWater above rxPrimeFrames so WASAPI still holds audio while rx_ring re-primes.
+        const UINT32 lowWater = std::min<UINT32>(
+            bufFrames / 2,
+            rxPrimeFrames + std::max<UINT32>(cfg.sample_rate / 200, 240));
         while (running.load()) {
             UINT32 padding = 0;
             if (FAILED(ac->GetCurrentPadding(&padding))) break;
@@ -621,12 +644,11 @@ bool WasapiBridge::start(const WasapiConfig& config, std::string* error) {
             p->loopback_feedback_prevented = true;
         } else {
             p->has_out = true;
-            // Prime rx_ring before feeding WASAPI render so irregular 1..2 ms Sleep(1) wakes
-            // never pull partial zero-stuffed buffers into the playback hardware.
-            const uint32_t rxPrime = std::max<uint32_t>(
-                config.sample_rate / 100,
-                (config.sample_rate * std::max<uint32_t>(config.latency_ms, 4)) / 1000);
-            p->rx_ring.init(capFrames, config.rx_channels, rxPrime);
+            // Prime rx_ring to match the configured latency; output_loop() sets lowWater higher
+            // than rxPrime so WASAPI never drains dry during a re-prime.
+            const uint32_t rxCap = std::max<uint32_t>(config.sample_rate / 10, 2400); // 100 ms
+            const uint32_t rxPrime = calc_rx_prime_frames(config.sample_rate, config.latency_ms);
+            p->rx_ring.init(rxCap, config.rx_channels, rxPrime);
         }
     }
     en->Release();

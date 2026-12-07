@@ -60,6 +60,22 @@ uint16_t ShmBridge::tx_channels() const { return base_ ? header()->tx_channels :
 uint16_t ShmBridge::rx_channels() const { return base_ ? header()->rx_channels : 0; }
 uint32_t ShmBridge::capacity_frames() const { return base_ ? header()->capacity_frames : 0; }
 
+uint32_t ShmBridge::tx_buffered_frames() const {
+    if (!is_open()) return 0;
+    const Header* h = header();
+    const uint64_t w = h->tx_write.load(std::memory_order_acquire);
+    const uint64_t r = h->tx_read.load(std::memory_order_relaxed);
+    return (w >= r) ? static_cast<uint32_t>(std::min<uint64_t>(w - r, h->capacity_frames)) : 0;
+}
+
+uint32_t ShmBridge::rx_buffered_frames() const {
+    if (!is_open()) return 0;
+    const Header* h = header();
+    const uint64_t w = h->rx_write.load(std::memory_order_acquire);
+    const uint64_t r = h->rx_read.load(std::memory_order_relaxed);
+    return (w >= r) ? static_cast<uint32_t>(std::min<uint64_t>(w - r, h->capacity_frames)) : 0;
+}
+
 void ShmBridge::init_header(uint32_t sample_rate, uint16_t tx_channels, uint16_t rx_channels,
                             uint32_t latency_ms, uint32_t capacity) {
     // Scalar fields and atomics are initialized individually; memset on live atomics is UB.

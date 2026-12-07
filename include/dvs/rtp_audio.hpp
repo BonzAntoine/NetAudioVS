@@ -72,8 +72,12 @@ private:
     uint64_t write_pos_ = 0;
     uint64_t read_pos_ = 0;
     bool primed_ = false;
+    bool fade_in_pending_ = false;
+    uint32_t fade_in_pos_ = 0;
     bool has_last_ts_ = false;
     uint32_t last_end_ts_ = 0;
+
+    static constexpr uint32_t kFadeInFrames = 32;
 
     uint64_t underruns_ = 0;
     uint64_t overruns_ = 0;

@@ -39,6 +39,8 @@ public:
     uint16_t tx_channels() const;
     uint16_t rx_channels() const;
     uint32_t capacity_frames() const;
+    uint32_t tx_buffered_frames() const;
+    uint32_t rx_buffered_frames() const;
 
     // Driver -> engine (audio the DAW plays into the virtual device).
     void write_tx(const float* interleaved, uint32_t frames);

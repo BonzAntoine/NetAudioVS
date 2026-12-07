@@ -10,6 +10,8 @@
 #ifdef _WIN32
   #include <windows.h>
   #include <mmsystem.h>
+#elif defined(__APPLE__)
+  #include <pthread/qos.h>
 #endif
 
 namespace dvs {
@@ -175,6 +177,7 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
     tone_phase_ = 0.0;
     has_tx_rtp_ts_ = false;
     tx_rtp_ts_ = 0;
+    tx_shm_primed_ = false;
 
     const uint32_t frames = std::max<uint32_t>(1, config_.sample_rate / 1000);
     tx_block_.assign(static_cast<size_t>(frames) * config_.tx_channels, 0.0f);
@@ -457,6 +460,8 @@ void Aes67Engine::io_loop() {
 #endif
     HANDLE hi_res_timer = ::CreateWaitableTimerExW(
         nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+#elif defined(__APPLE__)
+    ::pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 #endif
     const uint32_t frames = std::max<uint32_t>(1, config_.sample_rate / 1000);
     const auto period = std::chrono::microseconds(1000);
@@ -493,8 +498,8 @@ void Aes67Engine::io_loop() {
         ++tick;
         if ((tick % 50) == 0) follow_discovered_streams();
 
-        if (std::chrono::steady_clock::now() > next + std::chrono::milliseconds(2)) {
-            // Fell behind (scheduler hiccup / heavy load): resync instead of bursting.
+        if (std::chrono::steady_clock::now() > next + std::chrono::milliseconds(15)) {
+            // Fell severely behind (>15 ms stall): resync instead of bursting.
             std::lock_guard<std::mutex> lk(stats_mutex_);
             ++stats_.late_ticks;
             next = std::chrono::steady_clock::now();
@@ -525,7 +530,19 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
             if (tone_phase_ >= 2.0 * kPi) tone_phase_ -= 2.0 * kPi;
         }
     } else {
-        const uint32_t got = shm_.read_tx(tx_block_.data(), frames);
+        const uint32_t shm_prime_frames = std::max<uint32_t>(frames * 4, (config_.sample_rate * 12) / 1000);
+        const uint32_t shm_avail = shm_.tx_buffered_frames();
+        if (!tx_shm_primed_ && shm_avail >= shm_prime_frames) {
+            tx_shm_primed_ = true;
+        } else if (tx_shm_primed_ && shm_avail < frames) {
+            tx_shm_primed_ = false;
+        }
+        uint32_t got = 0;
+        if (tx_shm_primed_) {
+            got = shm_.read_tx(tx_block_.data(), frames);
+        } else {
+            std::fill(tx_block_.begin(), tx_block_.end(), 0.0f);
+        }
         uint32_t wdm_got = 0;
         bool wdm_active = false;
         const size_t total = static_cast<size_t>(frames) * tx_channels;

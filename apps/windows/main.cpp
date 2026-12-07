@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include "dvs/net_socket.hpp"
+#include "dvs/types.hpp"
 #include "dvs/wasapi_bridge.hpp"
 #include <algorithm>
 #include <cstdlib>
@@ -862,8 +863,16 @@ void paint_chrome(HWND hwnd) {
     }
 
     SelectObject(mem, fTitle);
-    RECT titleRc{gHdrIcon ? 54 : 52, 10, 260, 42};
+    const int titleX = gHdrIcon ? 54 : 52;
+    RECT titleRc{titleX, 10, 240, 42};
     DrawTextW(mem, L"OpenDVS", -1, &titleRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    SIZE titleSz{};
+    GetTextExtentPoint32W(mem, L"OpenDVS", 7, &titleSz);
+    const std::wstring verStr = L"v" + widen(dvs::kVersionString);
+    SelectObject(mem, fMono);
+    SetTextColor(mem, kColMuted);
+    RECT verRc{titleX + titleSz.cx + 10, 14, titleX + titleSz.cx + 120, 42};
+    DrawTextW(mem, verStr.c_str(), -1, &verRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     // Running status pill on right of header
     COLORREF dotCol = isRunning ? kColGreen : kColMuted;
@@ -1177,7 +1186,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
     }
 
-    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"OpenDVS - AES67 Control Panel",
+    const std::wstring winTitle = L"OpenDVS v" + widen(dvs::kVersionString) + L" - AES67 Control Panel";
+    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, winTitle.c_str(),
                                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                                 x, y, w, h, nullptr, nullptr, instance, nullptr);
     if (!hwnd) return 1;

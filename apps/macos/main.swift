@@ -46,6 +46,9 @@ final class Daemon: ObservableObject {
     @Published var skipNotes: [String] = []
     private var process: Process?
     let binary: String
+    static let appVersion: String =
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.2.3"
 
     init() {
         binary = Daemon.locateBinary()
@@ -205,6 +208,7 @@ struct OpenDVSApp: App {
             PanelView(daemon: daemon)
                 .frame(minWidth: 640, minHeight: 590)
                 .background(WindowFrameAutosave(name: "OpenDVSControlPanel"))
+                .navigationTitle("OpenDVS v\(Daemon.appVersion) - AES67 Control Panel")
         }
     }
 }
@@ -252,6 +256,10 @@ struct PanelView: View {
                     .foregroundColor(accent)
             }
             Text("OpenDVS").font(.system(size: 19, weight: .semibold))
+            Text("v\(Daemon.appVersion)")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundColor(.secondary)
+                .padding(.top, 3)
             Spacer()
             Circle().fill(daemon.running ? Color.green : Color.gray).frame(width: 9, height: 9)
             Text(daemon.running ? "RUNNING" : "STOPPED")

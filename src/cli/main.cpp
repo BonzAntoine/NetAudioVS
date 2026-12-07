@@ -22,9 +22,11 @@ void on_signal(int) { g_stop = 1; }
 
 void print_usage() {
     std::printf(
-        "OpenDVS - AES67 virtual soundcard daemon\n"
+        "OpenDVS v%s - AES67 virtual soundcard daemon\n"
         "\n"
-        "Usage:\n"
+        "Usage:\n",
+        dvs::kVersionString);
+    std::printf(
         "  opendvs interfaces\n"
         "      List usable IPv4 interfaces.\n"
         "\n"
@@ -250,8 +252,8 @@ int cmd_run(int argc, char** argv) {
         return 1;
     }
 
-    std::printf("OpenDVS running on %s | %u Hz | %u out / %u in | latency %u ms\n",
-                config.bind_interface_ip.c_str(), config.sample_rate, config.tx_channels,
+    std::printf("OpenDVS v%s running on %s | %u Hz | %u out / %u in | latency %u ms\n",
+                dvs::kVersionString, config.bind_interface_ip.c_str(), config.sample_rate, config.tx_channels,
                 config.rx_channels, static_cast<unsigned>(config.latency_ms));
     std::printf("Shared memory segment: %s\n", dvs::ShmBridge::object_name().c_str());
     for (const auto& flow : tx_flows) {
@@ -335,6 +337,10 @@ int main(int argc, char** argv) {
         return cmd_discover(argv[2], seconds);
     }
     if (command == "run") return cmd_run(argc - 2, argv + 2);
+    if (command == "--version" || command == "-v" || command == "version") {
+        std::printf("OpenDVS v%s\n", dvs::kVersionString);
+        return 0;
+    }
     if (command == "--help" || command == "-h" || command == "help") {
         print_usage();
         return 0;
