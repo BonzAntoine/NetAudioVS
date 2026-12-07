@@ -230,7 +230,6 @@ struct FloatRing {
         if (!primed) return 0;
         const uint64_t buffered = write_pos - read_pos;
         if (buffered == 0) {
-            if (prime_frames > 0) primed = false;
             return 0;
         }
         const uint32_t take = static_cast<uint32_t>(std::min<uint64_t>(buffered, maxFrames));
@@ -245,6 +244,11 @@ struct FloatRing {
             ++read_pos;
         }
         return take;
+    }
+
+    void reset_prime() {
+        std::lock_guard<std::mutex> lk(mu);
+        if (prime_frames > 0) primed = false;
     }
 };
 
@@ -497,6 +501,7 @@ struct WasapiBridge::Impl {
                     ren->ReleaseBuffer(got, 0);
                 }
             } else if (padding < lowWater) {
+                rx_ring.reset_prime();
                 const UINT32 padSilence = std::min(avail, lowWater - padding);
                 BYTE* outBuf = nullptr;
                 if (padSilence > 0 && SUCCEEDED(ren->GetBuffer(padSilence, &outBuf)) && outBuf) {
