@@ -512,8 +512,57 @@ std::vector<std::string> Aes67Engine::rx_follow_notes() const {
     return follow_notes_;
 }
 
+void Aes67Engine::reconcile_stream_metadata(const Aes67StreamInfo& stream) {
+    std::lock_guard<std::mutex> routes_lock(routes_mutex_);
+    reconcile_stream_metadata_locked(stream);
+}
+
+void Aes67Engine::reconcile_stream_metadata_locked(const Aes67StreamInfo& stream) {
+    const uint32_t engineRate = config_.sample_rate ? config_.sample_rate : 48000;
+    if (stream.channels == 0 || stream.channels > kMaxChannelsPerAes67Flow) return;
+    if (stream.sample_rate != engineRate) return;
+    const uint32_t frames = std::max<uint32_t>(1, engineRate / 1000);
+
+    bool changed = false;
+    for (auto* route : rx_routes_) {
+        if (route->config.multicast_ip != stream.multicast_ip ||
+            route->config.rtp_port != stream.rtp_port) {
+            continue;
+        }
+        if (route->config.channel_count != stream.channels ||
+            route->config.bit_depth != stream.bit_depth ||
+            route->config.sample_rate != stream.sample_rate) {
+            std::lock_guard<std::mutex> lk(route->mutex);
+            route->config.channel_count = stream.channels;
+            route->config.bit_depth = stream.bit_depth;
+            route->config.sample_rate = stream.sample_rate;
+            route->scratch.assign(static_cast<size_t>(frames) * stream.channels, 0.0f);
+            route->jitter.configure(stream.channels, stream.sample_rate,
+                                    static_cast<uint32_t>(config_.latency_ms));
+            changed = true;
+        }
+        for (auto& p : rx_patches_) {
+            if (p.multicast_ip == stream.multicast_ip && p.rtp_port == stream.rtp_port) {
+                p.stream_channels = stream.channels;
+                p.bit_depth = stream.bit_depth;
+                p.sample_rate = stream.sample_rate;
+                if (!stream.session_name.empty()) p.source_device = stream.session_name;
+            }
+        }
+        rx_patches_.erase(
+            std::remove_if(rx_patches_.begin(), rx_patches_.end(),
+                           [&](const RxPatchEntry& p) {
+                               return p.multicast_ip == stream.multicast_ip &&
+                                      p.rtp_port == stream.rtp_port &&
+                                      p.src_channel >= stream.channels;
+                           }),
+            rx_patches_.end());
+    }
+    if (changed) prune_unused_rx_routes_locked();
+}
+
 void Aes67Engine::follow_discovered_streams() {
-    if (!rx_follow_.load()) return;
+    const auto streams = sap_.discovered_streams();
     std::lock_guard<std::mutex> routes_lock(routes_mutex_);
 
     auto note = [this](const Aes67StreamInfo& stream, const std::string& reason) {
@@ -525,7 +574,14 @@ void Aes67Engine::follow_discovered_streams() {
         if (follow_notes_.size() < 32) follow_notes_.push_back(line);
     };
 
-    for (const auto& stream : sap_.discovered_streams()) {
+    for (const auto& stream : streams) {
+        if (stream.is_local || stream.origin_ip == config_.bind_interface_ip) continue;
+        reconcile_stream_metadata_locked(stream);
+    }
+
+    if (!rx_follow_.load()) return;
+
+    for (const auto& stream : streams) {
         // Skip our own announcements.
         if (stream.is_local || stream.origin_ip == config_.bind_interface_ip) continue;
         if (stream.channels == 0) {
@@ -885,15 +941,23 @@ void Aes67Engine::rx_loop(RxRouteState* route) {
     std::vector<uint8_t> buffer(2048);
     std::vector<float> decoded;
     decoded.reserve(static_cast<size_t>(kMaxChannelsPerAes67Flow) * 256);
-    const uint16_t count = route->config.channel_count;
 
     while (running_.load() && route->active.load()) {
         const int n = route->socket.recv_from(buffer.data(), buffer.size());
         if (n <= 0) continue;
 
+        uint16_t count = 0;
+        BitDepth depth = BitDepth::Pcm24;
+        {
+            std::lock_guard<std::mutex> lk(route->mutex);
+            count = route->config.channel_count;
+            depth = route->config.bit_depth;
+        }
+        if (count == 0) continue;
+
         RtpHeader header;
         if (!RtpCodec::unpack_packet(buffer.data(), static_cast<size_t>(n), count,
-                                     route->config.bit_depth, header, decoded)) {
+                                     depth, header, decoded)) {
             continue;
         }
         const uint32_t frames = static_cast<uint32_t>(decoded.size() / count);
@@ -917,6 +981,10 @@ void Aes67Engine::rx_loop(RxRouteState* route) {
         const uint64_t now_ms = steady_clock_ms();
         {
             std::lock_guard<std::mutex> lk(route->mutex);
+            // Skip packet if SAP just updated channel layout mid-flight; next packet uses new layout.
+            if (route->config.channel_count != count || route->config.bit_depth != depth) {
+                continue;
+            }
             if (route->has_active_ssrc && header.ssrc != route->active_ssrc) {
                 if (now_ms - route->last_packet_ms < 1000ULL) {
                     continue;

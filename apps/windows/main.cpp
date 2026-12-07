@@ -760,16 +760,19 @@ void start_daemon() {
         cmd += L" --tone";
         if (!toneCh.empty()) cmd += L" --tone-ch " + toneCh;
     }
-    if (optFollow) cmd += L" --rx-follow";
-    if (optPtpLeader) cmd += L" --ptp-leader";
-    const int rxCap = std::max(1, _wtoi(rx.c_str()));
-    for (const auto& p : savedPatches) {
-        if (p.local_rx_ch >= rxCap) continue;
-        cmd += L" --rx-patch \"" + widen(p.mcast_ip) + L":" + std::to_wstring(p.port) + L":" +
-               std::to_wstring(p.stream_ch) + L":" + std::to_wstring(p.src_ch + 1) + L":" +
-               std::to_wstring(p.local_rx_ch + 1) + L":" + std::to_wstring(p.sample_rate) + L":" +
-               std::to_wstring(p.bit_depth) + L"\"";
+    if (optFollow) {
+        cmd += L" --rx-follow";
+    } else {
+        const int rxCap = std::max(1, _wtoi(rx.c_str()));
+        for (const auto& p : savedPatches) {
+            if (p.local_rx_ch >= rxCap) continue;
+            cmd += L" --rx-patch \"" + widen(p.mcast_ip) + L":" + std::to_wstring(p.port) + L":" +
+                   std::to_wstring(p.stream_ch) + L":" + std::to_wstring(p.src_ch + 1) + L":" +
+                   std::to_wstring(p.local_rx_ch + 1) + L":" + std::to_wstring(p.sample_rate) + L":" +
+                   std::to_wstring(p.bit_depth) + L"\"";
+        }
     }
+    if (optPtpLeader) cmd += L" --ptp-leader";
     LRESULT wi = SendMessageW(wasapiInBox, CB_GETCURSEL, 0, 0);
     if (wi != CB_ERR && static_cast<size_t>(wi) < wasapiInChoices.size() && wasapiInChoices[wi].enabled) {
         cmd += wasapiInChoices[wi].loopback ? L" --wasapi-loopback \"" : L" --wasapi-in \"";

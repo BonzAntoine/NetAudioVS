@@ -72,6 +72,7 @@ public:
     void clear_all_rx_patches();
     bool apply_rx_patch_list(const std::vector<RxPatchEntry>& patches, std::string* error = nullptr);
     std::vector<RxPatchEntry> rx_patches() const;
+    void reconcile_stream_metadata(const Aes67StreamInfo& stream);
 
     void set_test_tone(bool enabled, uint16_t channel = 0);
 
@@ -112,6 +113,7 @@ private:
     bool ensure_rx_route_locked(const RxRouteConfig& route, RxRouteState** out_route, std::string* error = nullptr);
     void prune_unused_rx_routes_locked();
     bool spawn_rx_route(const RxRouteConfig& route, std::string* error = nullptr);
+    void reconcile_stream_metadata_locked(const Aes67StreamInfo& stream);
     void follow_discovered_streams();
     Aes67StreamInfo make_stream_info(const TxFlowConfig& flow) const;
 

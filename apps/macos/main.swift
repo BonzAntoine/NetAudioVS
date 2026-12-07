@@ -113,7 +113,7 @@ final class Daemon: ObservableObject {
     let binary: String
     static let appVersion: String =
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.2"
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.3"
 
     init() {
         binary = Daemon.locateBinary()
@@ -208,11 +208,14 @@ final class Daemon: ObservableObject {
             let clampedCh = min(max(toneChannel, 1), max(txChannels, 1))
             args += ["--tone-ch", "\(clampedCh)"]
         }
-        if rxFollow { args.append("--rx-follow") }
-        if ptpLeader { args.append("--ptp-leader") }
-        for p in rxPatches where p.localRxCh >= 0 && p.localRxCh < rxChannels {
-            args += ["--rx-patch", "\(p.multicastIp):\(p.rtpPort):\(p.streamChannels):\(p.srcCh + 1):\(p.localRxCh + 1):\(p.sampleRate):\(p.bitDepth)"]
+        if rxFollow {
+            args.append("--rx-follow")
+        } else {
+            for p in rxPatches where p.localRxCh >= 0 && p.localRxCh < rxChannels {
+                args += ["--rx-patch", "\(p.multicastIp):\(p.rtpPort):\(p.streamChannels):\(p.srcCh + 1):\(p.localRxCh + 1):\(p.sampleRate):\(p.bitDepth)"]
+            }
         }
+        if ptpLeader { args.append("--ptp-leader") }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: binary)
         p.arguments = args

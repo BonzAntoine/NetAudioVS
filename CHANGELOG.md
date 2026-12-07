@@ -2,17 +2,13 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
-## [0.3.2] - 2026-12-08
+## [0.3.3] - 2026-12-08
 
 ### Fixed
-- **macOS CoreAudio HAL Clock Range, Channel Reconfiguration & Browser Playback (`drivers/macos_hal/OpenDVSPlugIn.cpp`):**
-  - Raised `kZeroTimeStampPeriod` from `512` to `16384` frames and defaulted `bufferFrames` to `512` (`kDefaultBufferFrames`), lifting `coreaudiod`'s `BufferFrameSizeRange` cap from `[15, 192]` to `[15, 4096]` so Chrome/YouTube (`AUHAL`) and DAWs can negotiate standard `256`/`512`-frame playback without stalling.
-  - Updated `watcher_loop()` to use `g.host->RequestDeviceConfigurationChange` + `PerformDeviceConfigurationChangeImpl` / `AbortDeviceConfigurationChangeImpl` instead of raw `PropertiesChanged`, preventing `coreaudiod` stream configuration vs. virtual format channel mismatches (e.g. `StreamConfig IN = 16` vs. `VirtualFormat IN = 8`) and fixing single-pointer `AudioServerPlugInHostRef` dereference (`g.host->...`).
-  - Returned full per-channel `AudioChannelLayout` (`kAudioChannelLayoutTag_UseChannelDescriptions` with Left, Right, and Discrete labels), cached `mach_timebase_info`, guarded timestamp anchor elapsed time, and made `anchorHost`/`seed` atomic.
-- **macOS SwiftUI Routing Matrix Build & HAL Test Isolation (`apps/macos/main.swift`, `tests/test_hal_plugin.cpp`):**
-  - Refactored `RoutingMatrixView.body` into helper subviews (`toolbar`, `statusBar`, `columnHeaders`, `groupHeader`, `matrixRow`, `groupCells`, `rowLabel`, `matrixCell`) so Swift 5 on macOS 12+ type-checks `v0.3.1` matrix layouts cleanly without timing out.
-  - Updated `tests/test_hal_plugin.cpp` to pass `&host_iface` (`AudioServerPlugInHostRef`) and isolate test shared memory via `OPENDVS_SHM_NAME=OpenDVSShmTestHal` so `ctest` never unlinks a live `opendvs` daemon's `/OpenDVSShmV1` segment.
-  - Bumped version metadata to `0.3.2`.
+- **Stale `--rx-patch` Channel Width Mismatch (`src/core/aes67_engine.cpp`, `apps/windows/main.cpp`, `apps/macos/main.swift`):**
+  - Reconciled active `RxRouteState` channel count, bit depth, sample rate, and `rx_patches_` metadata whenever live SAP/SDP announcements arrive (even with `Auto-follow` disabled), and updated `rx_loop()` to lock/refresh `channel_count` & `bit_depth` safely instead of caching the startup width for the life of the thread. Prevents `4x` sample decimation and `JitterBuffer` `36`-frame silence gaps when a sender switches from `8 ch` to `2 ch` while an older preset specifies `8 ch`.
+  - Stopped passing cached `routing.txt` / `UserDefaults` `--rx-patch` entries at startup when **`Auto-follow`** is enabled so auto-follow always binds to the transmitter's current live SAP channel layout cleanly.
+  - Bumped version metadata to `0.3.3`.
 
 ## [0.3.1] - 2026-12-08
 

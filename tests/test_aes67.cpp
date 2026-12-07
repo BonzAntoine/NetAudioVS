@@ -605,6 +605,29 @@ void test_rx_routing_matrix_patches() {
     CHECK(engine.rx_routes().size() == 8);
     CHECK(engine.rx_patches().size() == 64);
     engine.clear_all_rx_patches();
+
+    // SAP metadata reconciliation: an 8ch preset must shrink to 2ch when sender announces 2ch.
+    CHECK(engine.set_rx_patch(p1)); // src_channel = 3, stream_channels = 8
+    dvs::RxPatchEntry p0 = p1;
+    p0.src_channel = 1;
+    p0.local_rx_channel = 2;
+    CHECK(engine.set_rx_patch(p0));
+
+    dvs::Aes67StreamInfo live;
+    live.session_name = "OpenDVS-Mac : OpenDVS-TX-1";
+    live.multicast_ip = "239.69.33.1";
+    live.rtp_port = 5004;
+    live.channels = 2;
+    live.sample_rate = 48000;
+    live.bit_depth = dvs::BitDepth::Pcm24;
+    engine.reconcile_stream_metadata(live);
+
+    CHECK(engine.rx_routes().size() == 1);
+    CHECK(engine.rx_routes()[0].channel_count == 2);
+    CHECK(engine.rx_patches().size() == 1);
+    CHECK(engine.rx_patches()[0].stream_channels == 2);
+    CHECK(engine.rx_patches()[0].src_channel == 1);
+    engine.clear_all_rx_patches();
 }
 
 } // namespace
