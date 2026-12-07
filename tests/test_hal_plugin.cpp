@@ -201,9 +201,16 @@ int main(int argc, char** argv) {
     CHECK(std::fabs(captured[0] - 0.5f) < 1e-6f);
     CHECK(std::fabs(captured.back() - 0.5f) < 1e-6f);
 
+    // RX path primes until 576 frames are buffered; below prime threshold it outputs silence.
     std::vector<float> network(static_cast<size_t>(frames) * 4, 0.75f);
     daemon.write_rx(network.data(), frames);
     std::vector<float> record(static_cast<size_t>(frames) * 4, 0.0f);
+    CHECK(iface->DoIOOperation(ref, kDeviceID, kStreamInID, 1,
+                              kAudioServerPlugInIOOperationReadInput, frames, &cycle,
+                              record.data(), record.data()) == noErr);
+    CHECK(std::fabs(record[0]) < 1e-6f);
+
+    for (int i = 0; i < 11; ++i) daemon.write_rx(network.data(), frames);
     CHECK(iface->DoIOOperation(ref, kDeviceID, kStreamInID, 1,
                               kAudioServerPlugInIOOperationReadInput, frames, &cycle,
                               record.data(), record.data()) == noErr);

@@ -13,7 +13,7 @@ All notable changes to the **OpenDVS** project are documented in this file.
 ### Fixed
 - **ShmBridge TX Priming & macOS HAL RX Priming (`include/dvs/shm_bridge.hpp`, `src/core/shm_bridge.cpp`, `include/dvs/aes67_engine.hpp`, `src/core/aes67_engine.cpp`, `drivers/macos_hal/OpenDVSPlugIn.cpp`):**
   - Added `ShmBridge::tx_buffered_frames()` / `rx_buffered_frames()` and gated `Aes67Engine::tx_tick()` with a `12 ms` (`576`-frame) SHM TX prime cushion so `512`-frame CoreAudio / ASIO callbacks (`10.67 ms`) do not cause periodic `16`-sample zero cutouts before the next callback lands.
-  - Added matching `rxPrimed` gating in `OpenDVSPlugIn.cpp` (`DoIOOperationImpl` input) so macOS HAL input waits for a full CoreAudio frame quantum before reading `shm_.rx_ring`.
+  - Added matching `rxPrimed` gating in `OpenDVSPlugIn.cpp` (`DoIOOperationImpl` input) so macOS HAL input waits for a full CoreAudio frame quantum before reading `shm_.rx_ring`, and updated `tests/test_hal_plugin.cpp` to verify both unprimed silence and `576`-frame primed RX output.
   - Set `QOS_CLASS_USER_INTERACTIVE` on macOS `Aes67Engine::io_loop()` and widened the `late_ticks` phase-reset tolerance from `2 ms` to `15 ms` to avoid dropping TX ticks on short OS wakeup jitter.
 - **JitterBuffer De-Click Ramp & WASAPI Watermark Alignment (`include/dvs/rtp_audio.hpp`, `src/core/rtp_audio.cpp`, `src/core/wasapi_bridge.cpp`):**
   - Updated `JitterBuffer::pull_frames()` to linearly ramp out partial underrun tails and apply a `32`-frame fade-in after underrun recovery instead of cutting straight to `0.0f` for an entire target latency window.
