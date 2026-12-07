@@ -74,7 +74,7 @@ All notable changes to the **OpenDVS** project are documented in this file.
   - `sap_sdp`: SAP announcer & listener (`239.255.255.255:9875`) and AES67 SDP parser/builder (`L24`/`L16`, `a=ts-refclk`, channel labels) compatible with Dante Controller (appears as a blue AES67 transmitter).
   - `rtp_audio`: L16/L24/L32 RTP codec and RTP-timestamp-based `JitterBuffer` with selectable `4 ms`, `6 ms`, or `10 ms` target latency.
   - `shm_bridge`: Cross-process lock-free ring buffer (`shm_open` + `fchmod 0666` on POSIX/macOS for `coreaudiod` sandbox compatibility, and `CreateFileMappingA`/`MapViewOfFile` on Windows).
-  - `aes67_engine`: `1 ms` pacing threads (including `timeBeginPeriod(1)` on Windows), automatic TX splitting into max 8-channel flows for Audinate Brooklyn II compatibility (`plan_tx_flows`), `--rx-follow` mode, and 1 kHz test tone generator.
+  - `aes67_engine`: `1 ms` pacing threads (including `timeBeginPeriod(1)` on Windows), automatic TX splitting into max 8-channel flows for Audinate Brooklyn III compatibility (`plan_tx_flows`), `--rx-follow` mode, and 1 kHz test tone generator.
 - **CLI Daemon (`opendvs`):**
   - `interfaces`, `discover`, and `run` subcommands (`--iface`, `--tx`, `--rx`, `--latency`, `--rate`, `--name`, `--tone`, `--tx-flow`, `--rx-route`, `--rx-follow`, `--seconds`).
 - **macOS CoreAudio HAL Driver (`OpenDVS.driver`, macOS ≥ 12):**

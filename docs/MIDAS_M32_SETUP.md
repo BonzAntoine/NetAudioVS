@@ -20,7 +20,7 @@ Practical guide for connecting a **Midas M32 Live** (with a **Klark Teknik DN32-
 
 ## 2. Enabling AES67 Mode on Klark Teknik DN32-DANTE
 
-The DN32-DANTE uses an **Audinate Brooklyn II** module that supports AES67 starting from firmware **v4.1.x / v4.2.x** and above.
+The DN32-DANTE uses an **Audinate Brooklyn III** module that supports AES67 starting from firmware **v4.1.x / v4.2.x** and above.
 
 1. Open **Dante Controller** on Mac or Windows.
 2. Double-click the **DN32-DANTE** device to open **Device View**.

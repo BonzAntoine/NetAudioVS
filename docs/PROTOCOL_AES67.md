@@ -1,6 +1,6 @@
-# AES67 Protocol Specification & Dante Interoperability (Brooklyn II)
+# AES67 Protocol Specification & Dante Interoperability (Brooklyn III)
 
-This document summarizes the network parameters and packet formats used by **OpenDVS** to communicate directly with a **Klark Teknik DN32-DANTE** (Audinate Brooklyn II module) in **AES67** mode.
+This document summarizes the network parameters and packet formats used by **OpenDVS** to communicate directly with a **Klark Teknik DN32-DANTE** (Audinate Brooklyn III module) in **AES67** mode.
 
 ---
 
@@ -10,7 +10,7 @@ This document summarizes the network parameters and packet formats used by **Ope
 | :--- | :--- | :--- | :--- |
 | **Media Clocking** | IEEE 1588-2008 (**PTPv2**) | `224.0.1.129` UDP `319` (Event), `320` (General) | **Domain `0` is required** for Dante AES67. |
 | **Discovery** | **SAP** (RFC 2974) + **SDP** (RFC 4566) | `239.255.255.255` UDP `9875` | Carries `application/sdp` payload. |
-| **Audio Transport** | **RTP/AVP** (RFC 3550 / AES67) | `239.69.x.x` UDP `5004`+ | Must be in `239.x.x.x` range so Brooklyn II can subscribe. |
+| **Audio Transport** | **RTP/AVP** (RFC 3550 / AES67) | `239.69.x.x` UDP `5004`+ | Must be in `239.x.x.x` range so Brooklyn III can subscribe. |
 | **Audio Format** | Uncompressed PCM **L24** / **L16** | — | **48 kHz**, `ptime=1 ms` (48 samples/packet), max **8 ch/flow**. |
 
 ---
@@ -56,7 +56,7 @@ a=mediaclk:direct=0
 ```
 
 **Dante Controller Compatibility Notes:**
-- If `c=IN IP4` is outside `239.x.x.x` (e.g., `224.x.x.x`), **Brooklyn II (DN32-DANTE)** cards cannot subscribe to the flow. Use `239.69.x.x`.
+- If `c=IN IP4` is outside `239.x.x.x` (e.g., `224.x.x.x`), **Brooklyn III (DN32-DANTE)** cards cannot subscribe to the flow. Use `239.69.x.x`.
 - `a=ts-refclk` should contain the active Grandmaster ID received by `PtpClock` so Dante Controller properly verifies clock-domain match.
 - In Dante Controller, the flow above appears in **blue** on the right-hand side of the **Routing** tab and under **Available Channels** in the DN32-DANTE *Receive* tab.
 

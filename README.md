@@ -1,6 +1,6 @@
 # OpenDVS — Open AES67 Virtual Soundcard (Personal / Church Internal Use)
 
-OpenDVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP PCM) virtual soundcard project designed for internal non-profit (church) use so **macOS (≥ 12)** and **Windows 10** computers can exchange multi-channel audio over Ethernet with Dante devices that support AES67 mode—specifically the **Midas M32 Live** with a **Klark Teknik DN32-DANTE (Audinate Brooklyn II)** expansion card.
+OpenDVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP PCM) virtual soundcard project designed for internal non-profit (church) use so **macOS (≥ 12)** and **Windows 10** computers can exchange multi-channel audio over Ethernet with Dante devices that support AES67 mode—specifically the **Midas M32 Live** with a **Klark Teknik DN32-DANTE (Audinate Brooklyn III)** expansion card.
 
 > **Important — Protocol Scope & Limitations**
 > This project does **not** use or reverse-engineer Audinate's proprietary Dante protocol.
@@ -15,7 +15,7 @@ OpenDVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP PC
 - **Channels:** Configurable up to **64×64 @ 48 kHz** (and local driver support up to 32×32 @ 96 kHz).
 - **Encoding:** 16-, 24-, or 32-bit PCM (AES67 wire format: L24 / L16).
 - **Latency Buffers:** **4 ms, 6 ms, 10 ms**.
-- **Flows:** Up to **16 flows** (max 8 channels per AES67 multicast flow for Brooklyn II compatibility).
+- **Flows:** Up to **16 flows** (max 8 channels per AES67 multicast flow for Brooklyn III compatibility).
 - **Clocking:** **PTPv2 (IEEE 1588-2008) Domain 0** Follower + optional Leader fallback.
 - **Platforms:**
   - **macOS ≥ 12 (Monterey):** CoreAudio HAL `AudioServerPlugIn` (user-space `.driver`).
