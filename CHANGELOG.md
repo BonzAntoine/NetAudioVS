@@ -2,6 +2,27 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
+## [0.2.2] - 2026-12-07
+
+### Added
+- **App Icons & GitHub Brand Assets:**
+  - Generated cropped and properly proportioned multi-resolution icons: `apps/windows/OpenDVS.ico` & `installer/windows/OpenDVS.ico` (`16`–`256 px`), `apps/macos/OpenDVS.app/Contents/Resources/OpenDVS.icns` (`16`–`1024 px`, Apple HIG sizing), raster assets (`docs/assets/opendvs-icon.png`, `opendvs-logo-dark.png`, `opendvs-logo-light.png`), and adaptive vector SVG logos (`docs/assets/opendvs-icon.svg`, `opendvs-logo-dark.svg`, `opendvs-logo-light.svg`).
+  - Integrated icon resources into Windows EXEs and SFX installer (`apps/windows/OpenDVS.rc`, `installer/windows/OpenDVS_ui.rc`, `installer/windows/setup_sfx.rc`, `installer/windows/build_installer.cmd`, `CMakeLists.txt`, `apps/windows/main.cpp`, `installer/windows/installer_ui.cpp`) and macOS app bundle (`apps/macos/OpenDVS.app/Contents/Info.plist`, `apps/macos/main.swift`, `apps/macos/build_app.sh`).
+- **Clip Telemetry & Multi-Channel Stress Coverage:**
+  - Added `tx_clips` / `rx_clips` counters to `EngineStats` (`include/dvs/aes67_engine.hpp`, `src/core/aes67_engine.cpp`) and printed `tx_clip=` / `rx_clip=` in `opendvs run` telemetry (`src/cli/main.cpp`).
+  - Added `test_multichannel_zero_alloc_scaling` (`8x8`, `16x16`, `32x32`, `64x64` zero-reallocation `pack_packet_into` roundtrip) in `tests/test_aes67.cpp` and `OpenDVS` endpoint feedback-guard checks in `tests/test_wasapi_bridge.cpp`.
+
+### Changed
+- **Documentation Translation & Hardware Reference (`README.md`, `CHANGELOG.md`, `docs/*.md`):**
+  - Translated all Markdown documentation to English, added `<picture>` light/dark header logo rendering in `README.md`, and updated Klark Teknik DN32-DANTE module references from `Audinate Brooklyn II` to `Audinate Brooklyn III`.
+- **Zero-Allocation 64×64 Engine Path (`include/dvs/rtp_audio.hpp`, `src/core/rtp_audio.cpp`, `src/core/aes67_engine.cpp`):**
+  - Added `RtpCodec::pack_packet_into()` reusing pre-allocated per-flow `TxFlowState::packet` buffers, pre-reserved `rx_loop()` decode buffers, and batched `stats_mutex_` updates once per 1 ms TX tick.
+
+### Fixed
+- **WASAPI Playback Zero-Stuffing Crackling (`src/core/wasapi_bridge.cpp`):** Added `rx_ring` pre-buffer priming (`max(sample_rate / 100, latency_ms)`) and `FloatRing::pull_available()` so `Impl::output_loop()` pulls only contiguous buffered frames instead of stuffing partial zero-filled silence into the playback device (`AUDCLNT_BUFFERFLAGS_SILENT` only when below `lowWater`).
+- **WASAPI RX↔TX Feedback Guards (`include/dvs/wasapi_bridge.hpp`, `src/core/wasapi_bridge.cpp`, `src/core/aes67_engine.cpp`):** Automatically disabled `WASAPI Out` when pointing to `OpenDVS` playback (including via `Default Playback Device`) and disabled `WASAPI In` non-loopback capture when pointing to `Line (OpenDVS)`.
+- **Windows Control Panel UI (`apps/windows/main.cpp`, `CMakeLists.txt`):** Enabled `/utf-8` on MSVC targets, escaped `\u00B7` separators, added `SS_NOPREFIX` / `DT_NOPREFIX` so `&` in section headers does not turn into underscores, replaced classic white-button `ComboBox` controls with dark rounded owner-drawn dropdowns (`dark_combo_proc`, `setup_modern_combo`, `draw_combo_item`), and wrapped borderless input/log boxes in rounded dark containers.
+
 ## [0.2.1] - 2026-12-07
 
 ### Fixed
