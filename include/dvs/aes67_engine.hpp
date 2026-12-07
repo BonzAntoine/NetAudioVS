@@ -150,6 +150,8 @@ private:
     uint32_t tx_rtp_ts_ = 0;
     bool has_tx_rtp_ts_ = false;
     bool tx_shm_primed_ = false;
+    uint32_t prev_tx_shm_avail_ = 0;
+    uint32_t tx_shm_burst_frames_ = 0;
     uint64_t tx_sig_window_ = 0;
     uint64_t rx_sig_window_ = 0;
 };

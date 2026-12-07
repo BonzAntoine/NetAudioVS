@@ -2,6 +2,16 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
+## [0.3.4] - 2026-12-08
+
+### Fixed
+- **macOS CoreAudio HAL RX Priming Cushion & Premature Underrun Wipe (`drivers/macos_hal/OpenDVSPlugIn.cpp`):**
+  - Updated `ReadInput` priming threshold to `min(4800, safeFrames + max(safeFrames / 2, 528))` frames (preserving `576` frames for `48`-frame buffers while guaranteeing at least `528` frames / `11 ms` headroom after `512`/`1024`-frame CoreAudio reads instead of hovering `64` frames above underrun).
+  - Changed the underrun reset guard from `buffered < safeFrames` to `buffered == 0` so minor CoreAudio callback wakeup jitter reads available buffered samples smoothly instead of zeroing out an entire `512`–`1024`-frame callback (`10–21 ms` dropout).
+- **Adaptive TX Shared-Memory Burst Priming (`include/dvs/aes67_engine.hpp`, `src/core/aes67_engine.cpp`):**
+  - Tracked `prev_tx_shm_avail_` and peak write burst size `tx_shm_burst_frames_` (up to `50 ms`) inside `Aes67Engine::tx_tick()`, dynamically raising `shm_prime_frames` to `max(base_prime, tx_shm_burst_frames_ + 4 * frames)` and resetting `tx_shm_primed_` cleanly only on full drain (`shm_avail == 0`), eliminating recurring `12 ms` dropouts when Chrome/`AUHAL` or DAWs negotiate `512`–`2048`-frame CoreAudio callbacks.
+  - Bumped version metadata to `0.3.4`.
+
 ## [0.3.3] - 2026-12-08
 
 ### Fixed

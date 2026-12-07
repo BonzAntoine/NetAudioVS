@@ -599,13 +599,15 @@ OSStatus STDMETHODCALLTYPE DoIOOperationImpl(AudioServerPlugInDriverRef, AudioOb
         if (!g.shm.is_open()) g.shm.attach();
         if (g.shm.is_open()) {
             const UInt32 safeFrames = std::min<UInt32>(frames, kMaxBufferFrames);
-            const UInt32 primeFrames = std::max<UInt32>(safeFrames, 576);
+            const UInt32 primeFrames = std::min<UInt32>(
+                4800,
+                safeFrames + std::max<UInt32>(safeFrames / 2, 528));
             const UInt32 buffered = g.shm.rx_buffered_frames();
             bool primed = g.rxPrimed.load(std::memory_order_relaxed);
             if (!primed && buffered >= primeFrames) {
                 primed = true;
                 g.rxPrimed.store(true, std::memory_order_relaxed);
-            } else if (primed && buffered < safeFrames) {
+            } else if (primed && buffered == 0) {
                 primed = false;
                 g.rxPrimed.store(false, std::memory_order_relaxed);
             }

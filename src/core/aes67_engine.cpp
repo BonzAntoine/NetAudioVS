@@ -178,6 +178,8 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
     has_tx_rtp_ts_ = false;
     tx_rtp_ts_ = 0;
     tx_shm_primed_ = false;
+    prev_tx_shm_avail_ = 0;
+    tx_shm_burst_frames_ = 0;
     tx_sig_window_ = 0;
     rx_sig_window_ = 0;
     next_rx_local_ = 0;
@@ -783,18 +785,29 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
             if (tone_phase_ >= 2.0 * kPi) tone_phase_ -= 2.0 * kPi;
         }
     } else {
-        const uint32_t shm_prime_frames = std::max<uint32_t>(frames * 4, (config_.sample_rate * 12) / 1000);
         const uint32_t shm_avail = shm_.tx_buffered_frames();
+        if (shm_avail > prev_tx_shm_avail_) {
+            const uint32_t delta = shm_avail - prev_tx_shm_avail_;
+            const uint32_t max_burst = std::max<uint32_t>(frames * 4, (config_.sample_rate * 50) / 1000);
+            if (delta > tx_shm_burst_frames_) {
+                tx_shm_burst_frames_ = std::min(delta, max_burst);
+            }
+        }
+        const uint32_t base_prime = std::max<uint32_t>(frames * 4, (config_.sample_rate * 12) / 1000);
+        const uint32_t shm_prime_frames = std::max<uint32_t>(base_prime, tx_shm_burst_frames_ + frames * 4);
         if (!tx_shm_primed_ && shm_avail >= shm_prime_frames) {
             tx_shm_primed_ = true;
-        } else if (tx_shm_primed_ && shm_avail < frames) {
+        } else if (tx_shm_primed_ && shm_avail == 0) {
             tx_shm_primed_ = false;
+            tx_shm_burst_frames_ = 0;
         }
         uint32_t got = 0;
         if (tx_shm_primed_) {
             got = shm_.read_tx(tx_block_.data(), frames);
+            prev_tx_shm_avail_ = (shm_avail >= got) ? (shm_avail - got) : 0;
         } else {
             std::fill(tx_block_.begin(), tx_block_.end(), 0.0f);
+            prev_tx_shm_avail_ = shm_avail;
         }
         uint32_t wdm_got = 0;
         bool wdm_active = false;
