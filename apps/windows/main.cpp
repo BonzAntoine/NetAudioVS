@@ -7,7 +7,10 @@
 #include "dvs/wasapi_bridge.hpp"
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
+#include <mutex>
 #include <new>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -15,9 +18,10 @@ namespace {
 
 constexpr int IFACE = 1001, TX = 1002, RX = 1003, LAT = 1004, TONE = 1005, FOLLOW = 1006;
 constexpr int START = 1007, STOP = 1008, REFRESH = 1009, LOG = 1010, WASAPI_IN = 1011, WASAPI_OUT = 1012;
-constexpr int NAME = 1013, TONE_CH = 1014, PTP_LEADER = 1015;
+constexpr int NAME = 1013, TONE_CH = 1014, PTP_LEADER = 1015, MATRIX_BTN = 1016;
+constexpr int MTX_1TO1 = 2001, MTX_CLEAR = 2002, MTX_FOLLOW = 2003;
 constexpr int ID_FLOW_VAL = 1120, ID_PTP_BADGE = 1121, ID_TELEM = 1122, ID_HDR_STATUS = 1123;
-constexpr UINT WM_LOG = WM_APP + 1, WM_EXIT = WM_APP + 2;
+constexpr UINT WM_LOG = WM_APP + 1, WM_EXIT = WM_APP + 2, WM_MATRIX_SYNC = WM_APP + 3;
 
 // macOS-matched dark palette
 constexpr COLORREF kColCanvas = RGB(26, 28, 31);   // #1A1C1F
@@ -43,10 +47,11 @@ struct CardRect {
     int h = 0;
 };
 
-HWND win = nullptr;
+HWND win = nullptr, matrixWin = nullptr;
 HWND ifaceBox = nullptr, refreshBtn = nullptr, nameEdit = nullptr, txEdit = nullptr, rxEdit = nullptr;
 HWND latBox = nullptr, toneBtn = nullptr, toneChEdit = nullptr, followBtn = nullptr, ptpLeaderBtn = nullptr;
 HWND wasapiInBox = nullptr, wasapiOutBox = nullptr, startBtn = nullptr, stopBtn = nullptr, logEdit = nullptr;
+HWND matrixBtn = nullptr, mtx1to1Btn = nullptr, mtxClearBtn = nullptr, mtxFollowBtn = nullptr;
 HWND flowValLbl = nullptr, ptpBadgeLbl = nullptr, telemLbl = nullptr;
 
 HFONT fTitle = nullptr, fSection = nullptr, fBody = nullptr, fCaption = nullptr, fMono = nullptr, fBold = nullptr;
@@ -54,12 +59,79 @@ HBRUSH brCanvas = nullptr, brPanel = nullptr, brRaised = nullptr, brInput = null
 HICON gHdrIcon = nullptr;
 
 PROCESS_INFORMATION child{};
+HANDLE childStdin = nullptr;
 bool isRunning = false;
 bool optTone = false;
 bool optFollow = true;
 bool optPtpLeader = false;
 std::wstring ptpState = L"FREE";
 std::wstring liveTelem = L"Idle - select interface and press Start";
+
+struct DiscoveredStream {
+    std::string id;
+    std::string session_name;
+    std::string origin_ip;
+    std::string multicast_ip;
+    uint16_t rtp_port = 5004;
+    uint16_t channels = 8;
+    uint32_t sample_rate = 48000;
+    uint16_t bit_depth = 24;
+    bool is_local = false;
+    std::vector<std::string> labels;
+};
+
+struct MatrixPatch {
+    uint16_t local_rx_ch = 0; // 0-based
+    std::string mcast_ip;
+    uint16_t port = 5004;
+    uint16_t stream_ch = 8;
+    uint16_t src_ch = 0; // 0-based
+    std::string src_device;
+    uint32_t sample_rate = 48000;
+    uint16_t bit_depth = 24;
+};
+
+struct TxColItem {
+    std::string group_key;
+    std::string group_title;
+    std::string mcast_ip;
+    uint16_t port = 5004;
+    uint16_t stream_ch = 8;
+    uint16_t ch = 0;
+    uint32_t sample_rate = 48000;
+    uint16_t bit_depth = 24;
+    bool is_phantom = false;
+};
+
+struct TxGroupSpan {
+    std::string title;
+    std::string mcast_ip;
+    uint16_t port = 5004;
+    uint16_t stream_ch = 8;
+    uint32_t sample_rate = 48000;
+    uint16_t bit_depth = 24;
+    int start_col = 0;
+    int col_count = 0;
+    bool is_phantom = false;
+};
+
+std::mutex protoMu;
+std::vector<DiscoveredStream> stagedStreams;
+std::vector<MatrixPatch> stagedPatches;
+bool hasStagedPatches = false;
+uint64_t stagedTxSig = 0;
+uint64_t stagedRxSig = 0;
+uint64_t stagedLateTicks = 0;
+
+std::vector<DiscoveredStream> remoteStreams;
+std::vector<MatrixPatch> savedPatches;
+std::vector<TxColItem> mtxCols;
+std::vector<TxGroupSpan> mtxGroups;
+uint64_t liveTxSigMask = 0;
+uint64_t liveRxSigMask = 0;
+uint64_t liveLateTicks = 0;
+int mtxScrollX = 0, mtxScrollY = 0;
+int mtxHoverCol = -1, mtxHoverRow = -1;
 
 struct WasapiChoice { bool enabled = false; bool loopback = false; std::string id; };
 struct SavedConfig {
@@ -132,6 +204,135 @@ std::string narrow(const std::wstring& s) {
     WideCharToMultiByte(CP_UTF8, 0, s.c_str(), -1, r.data(), n, nullptr, nullptr);
     r.resize(n - 1);
     return r;
+}
+
+std::wstring routing_path() {
+    wchar_t appdata[MAX_PATH]{};
+    DWORD n = GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
+    std::wstring dir = (n > 0 && n < MAX_PATH) ? (std::wstring(appdata) + L"\\OpenDVS") : L".";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir + L"\\routing.txt";
+}
+
+std::vector<std::string> split_char(const std::string& s, char sep) {
+    std::vector<std::string> out;
+    size_t pos = 0;
+    while (true) {
+        size_t next = s.find(sep, pos);
+        out.push_back(s.substr(pos, next == std::string::npos ? std::string::npos : next - pos));
+        if (next == std::string::npos) break;
+        pos = next + 1;
+    }
+    return out;
+}
+
+std::string clean_tab(std::string s) {
+    for (char& c : s) {
+        if (c == '\t' || c == '\r' || c == '\n') c = ' ';
+    }
+    return s;
+}
+
+void save_routing() {
+    std::ofstream out(narrow(routing_path()), std::ios::binary | std::ios::trunc);
+    if (!out) return;
+    for (const auto& p : savedPatches) {
+        out << (p.local_rx_ch + 1) << '\t' << clean_tab(p.mcast_ip) << '\t' << p.port << '\t'
+            << p.stream_ch << '\t' << (p.src_ch + 1) << '\t' << clean_tab(p.src_device) << '\t'
+            << p.sample_rate << '\t' << p.bit_depth << '\n';
+    }
+}
+
+void load_routing() {
+    savedPatches.clear();
+    std::ifstream in(narrow(routing_path()), std::ios::binary);
+    if (!in) return;
+    std::string line;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+        if (line.empty()) continue;
+        const auto f = split_char(line, '\t');
+        if (f.size() < 5) continue;
+        const int local = std::atoi(f[0].c_str());
+        const int port = std::atoi(f[2].c_str());
+        const int sch = std::atoi(f[3].c_str());
+        const int src = std::atoi(f[4].c_str());
+        if (local <= 0 || local > 64 || f[1].empty() || port <= 0 || sch <= 0 || src <= 0 || src > sch) continue;
+        MatrixPatch p;
+        p.local_rx_ch = static_cast<uint16_t>(local - 1);
+        p.mcast_ip = f[1];
+        p.port = static_cast<uint16_t>(port);
+        p.stream_ch = static_cast<uint16_t>(sch);
+        p.src_ch = static_cast<uint16_t>(src - 1);
+        if (f.size() >= 6) p.src_device = f[5];
+        if (f.size() >= 7 && std::atoi(f[6].c_str()) > 0) p.sample_rate = static_cast<uint32_t>(std::atoi(f[6].c_str()));
+        if (f.size() >= 8 && std::atoi(f[7].c_str()) > 0) p.bit_depth = static_cast<uint16_t>(std::atoi(f[7].c_str()));
+        savedPatches.push_back(std::move(p));
+    }
+}
+
+void send_daemon_cmd(const std::string& cmd) {
+    if (!isRunning || !childStdin) return;
+    std::string payload = cmd + "\n";
+    DWORD written = 0;
+    WriteFile(childStdin, payload.data(), static_cast<DWORD>(payload.size()), &written, nullptr);
+}
+
+std::wstring value(HWND h);
+
+int matrix_rx_count() {
+    if (!rxEdit) return 16;
+    int n = _wtoi(value(rxEdit).c_str());
+    return std::clamp(n > 0 ? n : 16, 1, static_cast<int>(dvs::kMaxChannels));
+}
+
+void rebuild_matrix_columns() {
+    mtxCols.clear();
+    mtxGroups.clear();
+
+    auto append_group = [&](const std::string& title, const std::string& mcast, uint16_t port,
+                            uint16_t chs, uint32_t rate, uint16_t depth, bool phantom) {
+        TxGroupSpan g;
+        g.title = title;
+        g.mcast_ip = mcast;
+        g.port = port;
+        g.stream_ch = chs;
+        g.sample_rate = rate;
+        g.bit_depth = depth;
+        g.start_col = static_cast<int>(mtxCols.size());
+        g.col_count = static_cast<int>(chs);
+        g.is_phantom = phantom;
+        for (uint16_t c = 0; c < chs; ++c) {
+            TxColItem item;
+            item.group_key = mcast + ":" + std::to_string(port);
+            item.group_title = title;
+            item.mcast_ip = mcast;
+            item.port = port;
+            item.stream_ch = chs;
+            item.ch = c;
+            item.sample_rate = rate;
+            item.bit_depth = depth;
+            item.is_phantom = phantom;
+            mtxCols.push_back(std::move(item));
+        }
+        mtxGroups.push_back(std::move(g));
+    };
+
+    for (const auto& s : remoteStreams) {
+        if (s.is_local) continue;
+        append_group(s.session_name.empty() ? s.multicast_ip : s.session_name,
+                     s.multicast_ip, s.rtp_port, s.channels, s.sample_rate, s.bit_depth, false);
+    }
+    for (const auto& p : savedPatches) {
+        bool exists = false;
+        for (const auto& g : mtxGroups) {
+            if (g.mcast_ip == p.mcast_ip && g.port == p.port) { exists = true; break; }
+        }
+        if (!exists) {
+            std::string title = p.src_device.empty() ? (p.mcast_ip + " (offline)") : (p.src_device + " (offline)");
+            append_group(title, p.mcast_ip, p.port, p.stream_ch, p.sample_rate, p.bit_depth, true);
+        }
+    }
 }
 
 std::wstring config_path() {
@@ -305,7 +506,7 @@ void log_append(const std::wstring& s) {
 void set_running(bool on) {
     isRunning = on;
     for (HWND h : {ifaceBox, refreshBtn, nameEdit, txEdit, rxEdit, latBox,
-                   toneBtn, toneChEdit, followBtn, ptpLeaderBtn, wasapiInBox, wasapiOutBox, startBtn}) {
+                   toneBtn, toneChEdit, ptpLeaderBtn, wasapiInBox, wasapiOutBox, startBtn}) {
         EnableWindow(h, !on);
     }
     EnableWindow(stopBtn, on);
@@ -315,6 +516,9 @@ void set_running(bool on) {
             SetWindowTextW(ptpBadgeLbl, L"FREE");
             InvalidateRect(ptpBadgeLbl, nullptr, TRUE);
         }
+        liveTxSigMask = 0;
+        liveRxSigMask = 0;
+        liveLateTicks = 0;
     }
     InvalidateRect(win, nullptr, FALSE);
     InvalidateRect(startBtn, nullptr, TRUE);
@@ -322,6 +526,8 @@ void set_running(bool on) {
     InvalidateRect(toneBtn, nullptr, TRUE);
     InvalidateRect(followBtn, nullptr, TRUE);
     InvalidateRect(ptpLeaderBtn, nullptr, TRUE);
+    if (matrixBtn) InvalidateRect(matrixBtn, nullptr, TRUE);
+    if (matrixWin) InvalidateRect(matrixWin, nullptr, FALSE);
 }
 
 void refresh() {
@@ -393,18 +599,96 @@ void refresh() {
     log_append(L"Interfaces & WASAPI endpoints refreshed.\r\n");
 }
 
+void handle_proto_line(const std::string& raw,
+                       std::vector<DiscoveredStream>& curStreams,
+                       std::vector<MatrixPatch>& curPatches) {
+    std::string line = raw;
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+    if (line.empty()) return;
+    if (line == "@STREAMS_BEGIN") {
+        curStreams.clear();
+    } else if (line.rfind("@STREAM\t", 0) == 0) {
+        const auto f = split_char(line, '\t');
+        if (f.size() >= 10) {
+            DiscoveredStream s;
+            s.id = f[1];
+            s.session_name = f[2];
+            s.origin_ip = f[3];
+            s.multicast_ip = f[4];
+            s.rtp_port = static_cast<uint16_t>(std::atoi(f[5].c_str()));
+            s.channels = static_cast<uint16_t>(std::atoi(f[6].c_str()));
+            s.sample_rate = static_cast<uint32_t>(std::atoi(f[7].c_str()));
+            s.bit_depth = static_cast<uint16_t>(std::atoi(f[8].c_str()));
+            s.is_local = (std::atoi(f[9].c_str()) != 0);
+            if (f.size() >= 11 && !f[10].empty()) s.labels = split_char(f[10], ',');
+            curStreams.push_back(std::move(s));
+        }
+    } else if (line == "@STREAMS_END") {
+        {
+            std::lock_guard<std::mutex> lk(protoMu);
+            stagedStreams = curStreams;
+        }
+        PostMessageW(win, WM_MATRIX_SYNC, 0, 0);
+    } else if (line == "@PATCH_BEGIN") {
+        curPatches.clear();
+    } else if (line.rfind("@PATCH\t", 0) == 0) {
+        const auto f = split_char(line, '\t');
+        if (f.size() >= 6) {
+            const int local = std::atoi(f[1].c_str());
+            const int port = std::atoi(f[3].c_str());
+            const int src = std::atoi(f[4].c_str());
+            const int sch = std::atoi(f[5].c_str());
+            if (local > 0 && src > 0 && sch > 0) {
+                MatrixPatch p;
+                p.local_rx_ch = static_cast<uint16_t>(local - 1);
+                p.mcast_ip = f[2];
+                p.port = static_cast<uint16_t>(port);
+                p.src_ch = static_cast<uint16_t>(src - 1);
+                p.stream_ch = static_cast<uint16_t>(sch);
+                if (f.size() >= 7) p.src_device = f[6];
+                curPatches.push_back(std::move(p));
+            }
+        }
+    } else if (line == "@PATCH_END") {
+        {
+            std::lock_guard<std::mutex> lk(protoMu);
+            stagedPatches = curPatches;
+            hasStagedPatches = true;
+        }
+        PostMessageW(win, WM_MATRIX_SYNC, 0, 0);
+    } else if (line.rfind("@SIG\t", 0) == 0) {
+        const auto f = split_char(line, '\t');
+        if (f.size() >= 4) {
+            {
+                std::lock_guard<std::mutex> lk(protoMu);
+                stagedTxSig = _strtoui64(f[1].c_str(), nullptr, 16);
+                stagedRxSig = _strtoui64(f[2].c_str(), nullptr, 16);
+                stagedLateTicks = _strtoui64(f[3].c_str(), nullptr, 10);
+            }
+            PostMessageW(win, WM_MATRIX_SYNC, 0, 0);
+        }
+    }
+}
+
 DWORD WINAPI pipe_reader(void* arg) {
     HANDLE pipe = static_cast<HANDLE>(arg);
-    char b[1024];
+    char b[2048];
     DWORD n = 0;
     std::string pending;
+    std::vector<DiscoveredStream> curStreams;
+    std::vector<MatrixPatch> curPatches;
     while (ReadFile(pipe, b, sizeof(b), &n, nullptr) && n) {
         pending.append(b, n);
         size_t e;
         while ((e = pending.find('\n')) != std::string::npos) {
-            auto* s = new(std::nothrow) std::wstring(widen(pending.substr(0, e + 1)));
+            std::string line = pending.substr(0, e + 1);
             pending.erase(0, e + 1);
-            if (!s || !PostMessageW(win, WM_LOG, 0, reinterpret_cast<LPARAM>(s))) delete s;
+            if (!line.empty() && line[0] == '@') {
+                handle_proto_line(line, curStreams, curPatches);
+            } else {
+                auto* s = new(std::nothrow) std::wstring(widen(line));
+                if (!s || !PostMessageW(win, WM_LOG, 0, reinterpret_cast<LPARAM>(s))) delete s;
+            }
         }
     }
     CloseHandle(pipe);
@@ -413,9 +697,18 @@ DWORD WINAPI pipe_reader(void* arg) {
 }
 
 void stop_daemon() {
+    if (childStdin) {
+        const char quitCmd[] = "QUIT\n";
+        DWORD wr = 0;
+        WriteFile(childStdin, quitCmd, sizeof(quitCmd) - 1, &wr, nullptr);
+        CloseHandle(childStdin);
+        childStdin = nullptr;
+    }
     if (!child.hProcess) return;
-    TerminateProcess(child.hProcess, 0);
-    WaitForSingleObject(child.hProcess, 3000);
+    if (WaitForSingleObject(child.hProcess, 800) == WAIT_TIMEOUT) {
+        TerminateProcess(child.hProcess, 0);
+        WaitForSingleObject(child.hProcess, 2000);
+    }
     CloseHandle(child.hThread);
     CloseHandle(child.hProcess);
     child = PROCESS_INFORMATION{};
@@ -439,6 +732,7 @@ void start_daemon() {
         return;
     }
     save_config();
+    save_routing();
 
     auto exe = sibling(L"opendvs.exe");
     if (exe.empty() || GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -447,7 +741,7 @@ void start_daemon() {
     }
 
     const wchar_t* lats[] = {L"4", L"6", L"10"};
-    std::wstring cmd = L"\"" + exe + L"\" run --iface \"" + widen(interfaces[sel].ipv4) +
+    std::wstring cmd = L"\"" + exe + L"\" run --control --iface \"" + widen(interfaces[sel].ipv4) +
         L"\" --tx " + tx + L" --rx " + rx + L" --latency " + lats[li];
     if (!name.empty()) cmd += L" --name \"" + name + L"\"";
     if (optTone) {
@@ -456,6 +750,14 @@ void start_daemon() {
     }
     if (optFollow) cmd += L" --rx-follow";
     if (optPtpLeader) cmd += L" --ptp-leader";
+    const int rxCap = std::max(1, _wtoi(rx.c_str()));
+    for (const auto& p : savedPatches) {
+        if (p.local_rx_ch >= rxCap) continue;
+        cmd += L" --rx-patch \"" + widen(p.mcast_ip) + L":" + std::to_wstring(p.port) + L":" +
+               std::to_wstring(p.stream_ch) + L":" + std::to_wstring(p.src_ch + 1) + L":" +
+               std::to_wstring(p.local_rx_ch + 1) + L":" + std::to_wstring(p.sample_rate) + L":" +
+               std::to_wstring(p.bit_depth) + L"\"";
+    }
     LRESULT wi = SendMessageW(wasapiInBox, CB_GETCURSEL, 0, 0);
     if (wi != CB_ERR && static_cast<size_t>(wi) < wasapiInChoices.size() && wasapiInChoices[wi].enabled) {
         cmd += wasapiInChoices[wi].loopback ? L" --wasapi-loopback \"" : L" --wasapi-in \"";
@@ -468,25 +770,29 @@ void start_daemon() {
     cmd.push_back(L'\0');
 
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
-    HANDLE rd = nullptr, wr = nullptr;
+    HANDLE rd = nullptr, wr = nullptr, inRd = nullptr, inWr = nullptr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) { log_append(L"ERROR: cannot create log pipe.\r\n"); return; }
+    if (!CreatePipe(&inRd, &inWr, &sa, 0)) { CloseHandle(rd); CloseHandle(wr); log_append(L"ERROR: cannot create control pipe.\r\n"); return; }
     SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(inWr, HANDLE_FLAG_INHERIT, 0);
 
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdOutput = wr;
     si.hStdError = wr;
-    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdInput = inRd;
 
     if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE,
                         CREATE_NO_WINDOW, nullptr, nullptr, &si, &child)) {
-        CloseHandle(rd);
-        CloseHandle(wr);
+        CloseHandle(rd); CloseHandle(wr);
+        CloseHandle(inRd); CloseHandle(inWr);
         log_append(L"ERROR: cannot start daemon.\r\n");
         return;
     }
     CloseHandle(wr);
+    CloseHandle(inRd);
+    childStdin = inWr;
     liveTelem = L"Starting...";
     if (telemLbl) SetWindowTextW(telemLbl, liveTelem.c_str());
     set_running(true);
@@ -822,6 +1128,7 @@ void layout(int w, int h) {
     int btnY = h - kFooterH + 11;
     MoveWindow(stopBtn, w - m - 210, btnY, 98, 32, TRUE);
     MoveWindow(startBtn, w - m - 104, btnY, 104, 32, TRUE);
+    if (matrixBtn) MoveWindow(matrixBtn, std::max(250, w - 252), 11, 134, 30, TRUE);
 
     InvalidateRect(win, nullptr, FALSE);
 }
@@ -927,6 +1234,571 @@ void paint_chrome(HWND hwnd) {
     EndPaint(hwnd, &ps);
 }
 
+constexpr int kMtxToolH = 48;
+constexpr int kMtxLeftW = 216;
+constexpr int kMtxTopH = 62;
+constexpr int kMtxCellW = 30;
+constexpr int kMtxCellH = 26;
+
+const MatrixPatch* find_rx_patch(uint16_t rxCh) {
+    for (const auto& p : savedPatches) {
+        if (p.local_rx_ch == rxCh) return &p;
+    }
+    return nullptr;
+}
+
+bool stream_is_online(const std::string& mcast, uint16_t port) {
+    for (const auto& s : remoteStreams) {
+        if (!s.is_local && s.multicast_ip == mcast && s.rtp_port == port) return true;
+    }
+    return false;
+}
+
+void sync_matrix_scrollbars() {
+    if (!matrixWin) return;
+    RECT cl{};
+    GetClientRect(matrixWin, &cl);
+    const int vw = std::max(1, static_cast<int>(cl.right - cl.left) - kMtxLeftW);
+    const int vh = std::max(1, static_cast<int>(cl.bottom - cl.top) - kMtxToolH - kMtxTopH);
+    const int contentW = std::max(vw, static_cast<int>(mtxCols.size()) * kMtxCellW);
+    const int contentH = std::max(vh, matrix_rx_count() * kMtxCellH);
+    mtxScrollX = std::clamp(mtxScrollX, 0, std::max(0, contentW - vw));
+    mtxScrollY = std::clamp(mtxScrollY, 0, std::max(0, contentH - vh));
+
+    SCROLLINFO sih{sizeof(sih), SIF_RANGE | SIF_PAGE | SIF_POS, 0, contentW - 1, static_cast<UINT>(vw), mtxScrollX, 0};
+    SetScrollInfo(matrixWin, SB_HORZ, &sih, TRUE);
+    SCROLLINFO siv{sizeof(siv), SIF_RANGE | SIF_PAGE | SIF_POS, 0, contentH - 1, static_cast<UINT>(vh), mtxScrollY, 0};
+    SetScrollInfo(matrixWin, SB_VERT, &siv, TRUE);
+}
+
+void patch_set_channel(uint16_t rxCh, const TxColItem& col) {
+    savedPatches.erase(
+        std::remove_if(savedPatches.begin(), savedPatches.end(),
+                       [rxCh](const MatrixPatch& p) { return p.local_rx_ch == rxCh; }),
+        savedPatches.end());
+    MatrixPatch p;
+    p.local_rx_ch = rxCh;
+    p.mcast_ip = col.mcast_ip;
+    p.port = col.port;
+    p.stream_ch = col.stream_ch;
+    p.src_ch = col.ch;
+    p.src_device = col.group_title;
+    p.sample_rate = col.sample_rate;
+    p.bit_depth = col.bit_depth;
+    savedPatches.push_back(p);
+    save_routing();
+    if (isRunning) {
+        send_daemon_cmd("PATCH\t" + std::to_string(rxCh + 1) + "\t" + p.mcast_ip + "\t" +
+                        std::to_string(p.port) + "\t" + std::to_string(p.stream_ch) + "\t" +
+                        std::to_string(p.src_ch + 1) + "\t" + std::to_string(p.sample_rate) + "\t" +
+                        std::to_string(p.bit_depth) + "\t" + clean_tab(p.src_device));
+    }
+}
+
+void patch_clear_channel(uint16_t rxCh) {
+    savedPatches.erase(
+        std::remove_if(savedPatches.begin(), savedPatches.end(),
+                       [rxCh](const MatrixPatch& p) { return p.local_rx_ch == rxCh; }),
+        savedPatches.end());
+    save_routing();
+    if (isRunning) {
+        send_daemon_cmd("UNPATCH\t" + std::to_string(rxCh + 1));
+    }
+}
+
+void patch_clear_all() {
+    savedPatches.clear();
+    save_routing();
+    if (isRunning) send_daemon_cmd("CLEAR_PATCHES");
+}
+
+void patch_group_1to1(const TxGroupSpan& grp, uint16_t baseRx) {
+    const int rxMax = matrix_rx_count();
+    for (int i = 0; i < grp.col_count && static_cast<int>(baseRx) + i < rxMax; ++i) {
+        const size_t colIdx = static_cast<size_t>(grp.start_col + i);
+        if (colIdx < mtxCols.size()) {
+            patch_set_channel(static_cast<uint16_t>(baseRx + i), mtxCols[colIdx]);
+        }
+    }
+}
+
+void patch_all_1to1() {
+    const int rxMax = matrix_rx_count();
+    uint16_t nextRx = 0;
+    for (const auto& g : mtxGroups) {
+        if (g.is_phantom) continue;
+        for (int i = 0; i < g.col_count && nextRx < rxMax; ++i) {
+            const size_t colIdx = static_cast<size_t>(g.start_col + i);
+            if (colIdx < mtxCols.size()) {
+                patch_set_channel(nextRx++, mtxCols[colIdx]);
+            }
+        }
+    }
+}
+
+void draw_check_circle(HDC hdc, int cx, int cy, COLORREF col) {
+    const int r = 8;
+    HBRUSH br = CreateSolidBrush(col);
+    HPEN pen = CreatePen(PS_SOLID, 1, col);
+    HGDIOBJ ob = SelectObject(hdc, br);
+    HGDIOBJ op = SelectObject(hdc, pen);
+    Ellipse(hdc, cx - r, cy - r, cx + r, cy + r);
+    SelectObject(hdc, ob);
+    SelectObject(hdc, op);
+    DeleteObject(br);
+    DeleteObject(pen);
+
+    HPEN ck = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+    op = SelectObject(hdc, ck);
+    MoveToEx(hdc, cx - 4, cy, nullptr);
+    LineTo(hdc, cx - 1, cy + 3);
+    LineTo(hdc, cx + 4, cy - 3);
+    SelectObject(hdc, op);
+    DeleteObject(ck);
+}
+
+void paint_matrix(HWND hwnd) {
+    PAINTSTRUCT ps{};
+    HDC hdc = BeginPaint(hwnd, &ps);
+    RECT cl{};
+    GetClientRect(hwnd, &cl);
+    const int w = cl.right - cl.left;
+    const int h = cl.bottom - cl.top;
+    if (w <= 0 || h <= 0) { EndPaint(hwnd, &ps); return; }
+
+    HDC mem = CreateCompatibleDC(hdc);
+    HBITMAP bmp = CreateCompatibleBitmap(hdc, w, h);
+    HGDIOBJ oldBmp = SelectObject(mem, bmp);
+
+    FillRect(mem, &cl, brCanvas);
+
+    // Toolbar strip
+    RECT tb{0, 0, w, kMtxToolH};
+    FillRect(mem, &tb, brPanel);
+    HPEN linePen = CreatePen(PS_SOLID, 1, kColLine);
+    HPEN groupPen = CreatePen(PS_SOLID, 1, RGB(78, 84, 94));
+    HGDIOBJ oldPen = SelectObject(mem, linePen);
+    MoveToEx(mem, 0, kMtxToolH - 1, nullptr);
+    LineTo(mem, w, kMtxToolH - 1);
+
+    SetBkMode(mem, TRANSPARENT);
+    HGDIOBJ oldF = SelectObject(mem, fBold);
+    SetTextColor(mem, kColText);
+    const int rxCount = matrix_rx_count();
+    std::wstring summary = L"TX \u00D7 RX Routing Matrix   \u00B7   " +
+        std::to_wstring(mtxGroups.size()) + L" flow(s) (" + std::to_wstring(mtxCols.size()) +
+        L" TX ch)   \u00B7   " + std::to_wstring(rxCount) + L" RX ch   \u00B7   " +
+        std::to_wstring(savedPatches.size()) + L" patched";
+    RECT sumRc{16, 8, std::max(200, w - 348), 40};
+    DrawTextW(mem, summary.c_str(), -1, &sumRc,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+    const int gridX0 = kMtxLeftW;
+    const int gridY0 = kMtxToolH + kMtxTopH;
+
+    // 1. Grid Cells
+    SaveDC(mem);
+    IntersectClipRect(mem, gridX0, gridY0, w, h);
+    for (int r = 0; r < rxCount; ++r) {
+        const int y = gridY0 + r * kMtxCellH - mtxScrollY;
+        if (y + kMtxCellH <= gridY0 || y >= h) continue;
+        const bool rowHover = (r == mtxHoverRow);
+        const MatrixPatch* activePatch = find_rx_patch(static_cast<uint16_t>(r));
+
+        RECT rowBand{gridX0, y, w, y + kMtxCellH};
+        COLORREF rowBg = rowHover ? RGB(38, 44, 54) : ((r % 2 == 0) ? kColCanvas : RGB(30, 32, 36));
+        HBRUSH rbr = CreateSolidBrush(rowBg);
+        FillRect(mem, &rowBand, rbr);
+        DeleteObject(rbr);
+
+        for (size_t c = 0; c < mtxCols.size(); ++c) {
+            const int x = gridX0 + static_cast<int>(c) * kMtxCellW - mtxScrollX;
+            if (x + kMtxCellW <= gridX0 || x >= w) continue;
+            if (static_cast<int>(c) == mtxHoverCol && !rowHover) {
+                RECT cr{x, y, x + kMtxCellW, y + kMtxCellH};
+                HBRUSH cbr = CreateSolidBrush(RGB(36, 41, 50));
+                FillRect(mem, &cr, cbr);
+                DeleteObject(cbr);
+            }
+            const auto& col = mtxCols[c];
+            if (activePatch && activePatch->mcast_ip == col.mcast_ip &&
+                activePatch->port == col.port && activePatch->src_ch == col.ch) {
+                const bool online = stream_is_online(col.mcast_ip, col.port);
+                draw_check_circle(mem, x + kMtxCellW / 2, y + kMtxCellH / 2,
+                                  online ? RGB(46, 194, 88) : kColOrange);
+            }
+            SelectObject(mem, linePen);
+            MoveToEx(mem, x + kMtxCellW - 1, y, nullptr);
+            LineTo(mem, x + kMtxCellW - 1, y + kMtxCellH);
+        }
+        SelectObject(mem, ((r + 1) % 8 == 0) ? groupPen : linePen);
+        MoveToEx(mem, gridX0, y + kMtxCellH - 1, nullptr);
+        LineTo(mem, w, y + kMtxCellH - 1);
+    }
+    for (const auto& g : mtxGroups) {
+        const int gxEnd = gridX0 + (g.start_col + g.col_count) * kMtxCellW - mtxScrollX - 1;
+        if (gxEnd >= gridX0 && gxEnd < w) {
+            SelectObject(mem, groupPen);
+            MoveToEx(mem, gxEnd, gridY0, nullptr);
+            LineTo(mem, gxEnd, h);
+        }
+    }
+    if (mtxCols.empty()) {
+        SelectObject(mem, fBody);
+        SetTextColor(mem, kColMuted);
+        RECT emptyRc{gridX0 + 24, gridY0 + 24, w - 24, gridY0 + 90};
+        DrawTextW(mem,
+                  isRunning
+                      ? L"Listening for AES67 transmitters via SAP (239.255.255.255:9875)... Start OpenDVS on another Mac/PC or enable AES67 on Dante."
+                      : L"Press Start to discover AES67 transmitters on the LAN, then click TX \u00D7 RX intersections to patch.",
+                  -1, &emptyRc, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    }
+    RestoreDC(mem, -1);
+
+    // 2. Sticky Column Headers (Transmitters TX)
+    SaveDC(mem);
+    IntersectClipRect(mem, gridX0, kMtxToolH, w, gridY0);
+    RECT hdrBand{gridX0, kMtxToolH, w, gridY0};
+    FillRect(mem, &hdrBand, brPanel);
+    for (const auto& g : mtxGroups) {
+        const int gx = gridX0 + g.start_col * kMtxCellW - mtxScrollX;
+        const int gw = g.col_count * kMtxCellW;
+        if (gx + gw <= gridX0 || gx >= w) continue;
+
+        RECT grpRc{gx, kMtxToolH, gx + gw - 1, kMtxToolH + 34};
+        HBRUSH gbr = CreateSolidBrush(g.is_phantom ? RGB(48, 40, 28) : kColRaised);
+        FillRect(mem, &grpRc, gbr);
+        DeleteObject(gbr);
+
+        SelectObject(mem, fCaption);
+        SetTextColor(mem, g.is_phantom ? kColOrange : kColAccent);
+        RECT gTxt{gx + 6, kMtxToolH + 2, gx + gw - (gw >= 88 ? 42 : 4), kMtxToolH + 32};
+        DrawTextW(mem, widen(g.title).c_str(), -1, &gTxt,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+        if (gw >= 88 && !g.is_phantom) {
+            RECT pill{gx + gw - 38, kMtxToolH + 7, gx + gw - 6, kMtxToolH + 27};
+            draw_round_rect(mem, pill, 5, kColInput, kColBorder);
+            SetTextColor(mem, kColText);
+            DrawTextW(mem, L"1:1", -1, &pill, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+
+        SelectObject(mem, groupPen);
+        MoveToEx(mem, gx + gw - 1, kMtxToolH, nullptr);
+        LineTo(mem, gx + gw - 1, gridY0);
+    }
+    SelectObject(mem, linePen);
+    MoveToEx(mem, gridX0, kMtxToolH + 34, nullptr);
+    LineTo(mem, w, kMtxToolH + 34);
+    for (size_t c = 0; c < mtxCols.size(); ++c) {
+        const int x = gridX0 + static_cast<int>(c) * kMtxCellW - mtxScrollX;
+        if (x + kMtxCellW <= gridX0 || x >= w) continue;
+        RECT chRc{x, kMtxToolH + 35, x + kMtxCellW - 1, gridY0 - 1};
+        if (static_cast<int>(c) == mtxHoverCol) {
+            HBRUSH hbr = CreateSolidBrush(RGB(44, 56, 70));
+            FillRect(mem, &chRc, hbr);
+            DeleteObject(hbr);
+        }
+        SelectObject(mem, fMono);
+        SetTextColor(mem, static_cast<int>(c) == mtxHoverCol ? kColText : kColMuted);
+        std::wstring num = std::to_wstring(mtxCols[c].ch + 1);
+        DrawTextW(mem, num.c_str(), -1, &chRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(mem, linePen);
+        MoveToEx(mem, x + kMtxCellW - 1, kMtxToolH + 35, nullptr);
+        LineTo(mem, x + kMtxCellW - 1, gridY0);
+    }
+    SelectObject(mem, groupPen);
+    MoveToEx(mem, gridX0, gridY0 - 1, nullptr);
+    LineTo(mem, w, gridY0 - 1);
+    RestoreDC(mem, -1);
+
+    // 3. Sticky Left Row Headers (Local Receivers RX)
+    SaveDC(mem);
+    IntersectClipRect(mem, 0, gridY0, gridX0, h);
+    RECT leftBand{0, gridY0, gridX0, h};
+    FillRect(mem, &leftBand, brPanel);
+    for (int r = 0; r < rxCount; ++r) {
+        const int y = gridY0 + r * kMtxCellH - mtxScrollY;
+        if (y + kMtxCellH <= gridY0 || y >= h) continue;
+        if (r == mtxHoverRow) {
+            RECT rrc{0, y, gridX0 - 1, y + kMtxCellH};
+            HBRUSH hbr = CreateSolidBrush(RGB(44, 52, 64));
+            FillRect(mem, &rrc, hbr);
+            DeleteObject(hbr);
+        }
+        const bool sig = (r < 64) && ((liveRxSigMask & (1ULL << r)) != 0);
+        COLORREF ledCol = sig ? kColGreen : RGB(62, 66, 74);
+        HBRUSH lbr = CreateSolidBrush(ledCol);
+        HPEN lpen = CreatePen(PS_SOLID, 1, ledCol);
+        HGDIOBJ ob = SelectObject(mem, lbr);
+        HGDIOBJ op = SelectObject(mem, lpen);
+        Ellipse(mem, 10, y + 9, 18, y + 17);
+        SelectObject(mem, ob);
+        SelectObject(mem, op);
+        DeleteObject(lbr);
+        DeleteObject(lpen);
+
+        SelectObject(mem, fMono);
+        SetTextColor(mem, (r == mtxHoverRow) ? kColText : kColMuted);
+        std::wstring chLbl = L"RX " + std::to_wstring(r + 1);
+        RECT lr{24, y, 76, y + kMtxCellH};
+        DrawTextW(mem, chLbl.c_str(), -1, &lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+        if (const MatrixPatch* p = find_rx_patch(static_cast<uint16_t>(r))) {
+            SelectObject(mem, fCaption);
+            const bool online = stream_is_online(p->mcast_ip, p->port);
+            SetTextColor(mem, online ? kColGreen : kColOrange);
+            std::string dev = p->src_device.empty() ? p->mcast_ip : p->src_device;
+            auto colon = dev.find(" : ");
+            if (colon != std::string::npos) dev = dev.substr(0, colon);
+            std::wstring mapTxt = widen(dev) + L":" + std::to_wstring(p->src_ch + 1);
+            RECT mr{78, y, gridX0 - 8, y + kMtxCellH};
+            DrawTextW(mem, mapTxt.c_str(), -1, &mr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        }
+
+        SelectObject(mem, ((r + 1) % 8 == 0) ? groupPen : linePen);
+        MoveToEx(mem, 0, y + kMtxCellH - 1, nullptr);
+        LineTo(mem, gridX0, y + kMtxCellH - 1);
+    }
+    SelectObject(mem, groupPen);
+    MoveToEx(mem, gridX0 - 1, gridY0, nullptr);
+    LineTo(mem, gridX0 - 1, h);
+    RestoreDC(mem, -1);
+
+    // 4. Top-Left Corner Box
+    RECT corner{0, kMtxToolH, gridX0, gridY0};
+    FillRect(mem, &corner, brRaised);
+    SelectObject(mem, fSection);
+    SetTextColor(mem, kColAccent);
+    RECT c1{12, kMtxToolH + 8, gridX0 - 8, kMtxToolH + 26};
+    DrawTextW(mem, L"LOCAL RX  \\  REMOTE TX", -1, &c1, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(mem, fCaption);
+    SetTextColor(mem, kColText);
+    RECT c2{12, kMtxToolH + 28, gridX0 - 8, gridY0 - 6};
+    DrawTextW(mem, value(nameEdit).c_str(), -1, &c2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(mem, groupPen);
+    MoveToEx(mem, gridX0 - 1, kMtxToolH, nullptr);
+    LineTo(mem, gridX0 - 1, gridY0);
+    MoveToEx(mem, 0, gridY0 - 1, nullptr);
+    LineTo(mem, gridX0, gridY0 - 1);
+
+    SelectObject(mem, oldF);
+    SelectObject(mem, oldPen);
+    DeleteObject(linePen);
+    DeleteObject(groupPen);
+
+    BitBlt(hdc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+    SelectObject(mem, oldBmp);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+    EndPaint(hwnd, &ps);
+}
+
+LRESULT CALLBACK matrix_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_CREATE:
+        matrixWin = hwnd;
+        enable_dark_theme_apis(hwnd);
+        mtx1to1Btn = CreateWindowExW(0, WC_BUTTON, L"1:1 All", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                     0, 0, 78, 28, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(MTX_1TO1)), GetModuleHandleW(nullptr), nullptr);
+        mtxClearBtn = CreateWindowExW(0, WC_BUTTON, L"Clear All", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                      0, 0, 82, 28, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(MTX_CLEAR)), GetModuleHandleW(nullptr), nullptr);
+        mtxFollowBtn = CreateWindowExW(0, WC_BUTTON, L"Auto", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                       0, 0, 134, 28, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(MTX_FOLLOW)), GetModuleHandleW(nullptr), nullptr);
+        for (HWND b : {mtx1to1Btn, mtxClearBtn, mtxFollowBtn}) SendMessageW(b, WM_SETFONT, reinterpret_cast<WPARAM>(fBold), TRUE);
+        rebuild_matrix_columns();
+        sync_matrix_scrollbars();
+        return 0;
+    case WM_SIZE: {
+        const int w = LOWORD(lp);
+        MoveWindow(mtxFollowBtn, std::max(260, w - 322), 10, 134, 28, TRUE);
+        MoveWindow(mtx1to1Btn, std::max(400, w - 180), 10, 78, 28, TRUE);
+        MoveWindow(mtxClearBtn, std::max(484, w - 94), 10, 82, 28, TRUE);
+        sync_matrix_scrollbars();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+        paint_matrix(hwnd);
+        return 0;
+    case WM_DRAWITEM: {
+        const auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
+        if (!dis) return FALSE;
+        if (dis->CtlID == MTX_1TO1) {
+            draw_button(dis, kColPanel, kColAccent, kColAccent, L"1:1 All");
+            return TRUE;
+        }
+        if (dis->CtlID == MTX_CLEAR) {
+            draw_button(dis, kColPanel, kColInput, kColBorder, L"Clear All");
+            return TRUE;
+        }
+        if (dis->CtlID == MTX_FOLLOW) {
+            draw_button(dis, kColPanel, optFollow ? RGB(36, 132, 68) : kColInput,
+                        optFollow ? RGB(46, 194, 88) : kColBorder,
+                        optFollow ? L"Auto-follow: ON" : L"Auto-follow: OFF");
+            return TRUE;
+        }
+        return FALSE;
+    }
+    case WM_COMMAND: {
+        const int id = LOWORD(wp);
+        if (id == MTX_1TO1) {
+            patch_all_1to1();
+            rebuild_matrix_columns();
+            InvalidateRect(hwnd, nullptr, FALSE);
+        } else if (id == MTX_CLEAR) {
+            patch_clear_all();
+            rebuild_matrix_columns();
+            InvalidateRect(hwnd, nullptr, FALSE);
+        } else if (id == MTX_FOLLOW) {
+            optFollow = !optFollow;
+            if (followBtn) InvalidateRect(followBtn, nullptr, TRUE);
+            if (mtxFollowBtn) InvalidateRect(mtxFollowBtn, nullptr, TRUE);
+            if (isRunning) send_daemon_cmd(optFollow ? "RX_FOLLOW\t1" : "RX_FOLLOW\t0");
+        }
+        return 0;
+    }
+    case WM_HSCROLL:
+    case WM_VSCROLL: {
+        const bool isH = (msg == WM_HSCROLL);
+        SCROLLINFO si{sizeof(si), SIF_ALL};
+        GetScrollInfo(hwnd, isH ? SB_HORZ : SB_VERT, &si);
+        int pos = si.nPos;
+        switch (LOWORD(wp)) {
+        case SB_LINELEFT: pos -= (isH ? kMtxCellW : kMtxCellH); break;
+        case SB_LINERIGHT: pos += (isH ? kMtxCellW : kMtxCellH); break;
+        case SB_PAGELEFT: pos -= static_cast<int>(si.nPage); break;
+        case SB_PAGERIGHT: pos += static_cast<int>(si.nPage); break;
+        case SB_THUMBTRACK: pos = si.nTrackPos; break;
+        }
+        pos = std::clamp(pos, 0, std::max(0, si.nMax - static_cast<int>(si.nPage) + 1));
+        if (isH) mtxScrollX = pos; else mtxScrollY = pos;
+        sync_matrix_scrollbars();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    case WM_MOUSEWHEEL: {
+        const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        const bool horiz = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+        if (horiz) {
+            mtxScrollX -= (delta / WHEEL_DELTA) * (kMtxCellW * 2);
+        } else {
+            mtxScrollY -= (delta / WHEEL_DELTA) * (kMtxCellH * 3);
+        }
+        sync_matrix_scrollbars();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    case WM_MOUSEHWHEEL: {
+        const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        mtxScrollX += (delta / WHEEL_DELTA) * (kMtxCellW * 2);
+        sync_matrix_scrollbars();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    case WM_MOUSEMOVE: {
+        const int mx = static_cast<int>(static_cast<short>(LOWORD(lp)));
+        const int my = static_cast<int>(static_cast<short>(HIWORD(lp)));
+        int newC = -1, newR = -1;
+        if (mx >= kMtxLeftW && my >= kMtxToolH + kMtxTopH) {
+            const int c = (mx - kMtxLeftW + mtxScrollX) / kMtxCellW;
+            const int r = (my - (kMtxToolH + kMtxTopH) + mtxScrollY) / kMtxCellH;
+            if (c >= 0 && c < static_cast<int>(mtxCols.size())) newC = c;
+            if (r >= 0 && r < matrix_rx_count()) newR = r;
+        }
+        if (newC != mtxHoverCol || newR != mtxHoverRow) {
+            mtxHoverCol = newC;
+            mtxHoverRow = newR;
+            TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
+            TrackMouseEvent(&tme);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        if (mtxHoverCol != -1 || mtxHoverRow != -1) {
+            mtxHoverCol = -1;
+            mtxHoverRow = -1;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    case WM_LBUTTONDOWN: {
+        const int mx = static_cast<int>(static_cast<short>(LOWORD(lp)));
+        const int my = static_cast<int>(static_cast<short>(HIWORD(lp)));
+        // Check click on a group banner [1:1] button
+        if (mx >= kMtxLeftW && my >= kMtxToolH && my < kMtxToolH + 34) {
+            const int col = (mx - kMtxLeftW + mtxScrollX) / kMtxCellW;
+            for (const auto& g : mtxGroups) {
+                if (col >= g.start_col && col < g.start_col + g.col_count && !g.is_phantom) {
+                    const int gx = kMtxLeftW + g.start_col * kMtxCellW - mtxScrollX;
+                    const int gw = g.col_count * kMtxCellW;
+                    if (gw >= 88 && mx >= gx + gw - 40 && mx <= gx + gw - 4) {
+                        patch_group_1to1(g, 0);
+                        rebuild_matrix_columns();
+                        InvalidateRect(hwnd, nullptr, FALSE);
+                    }
+                    break;
+                }
+            }
+            return 0;
+        }
+        // Check click on TX x RX grid cell
+        if (mx >= kMtxLeftW && my >= kMtxToolH + kMtxTopH) {
+            const int c = (mx - kMtxLeftW + mtxScrollX) / kMtxCellW;
+            const int r = (my - (kMtxToolH + kMtxTopH) + mtxScrollY) / kMtxCellH;
+            if (c >= 0 && c < static_cast<int>(mtxCols.size()) && r >= 0 && r < matrix_rx_count()) {
+                const auto& col = mtxCols[static_cast<size_t>(c)];
+                const MatrixPatch* cur = find_rx_patch(static_cast<uint16_t>(r));
+                if (cur && cur->mcast_ip == col.mcast_ip && cur->port == col.port && cur->src_ch == col.ch) {
+                    patch_clear_channel(static_cast<uint16_t>(r));
+                } else {
+                    patch_set_channel(static_cast<uint16_t>(r), col);
+                }
+                rebuild_matrix_columns();
+                if (matrixBtn) InvalidateRect(matrixBtn, nullptr, TRUE);
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+        }
+        return 0;
+    }
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    case WM_DESTROY:
+        matrixWin = nullptr;
+        mtx1to1Btn = nullptr;
+        mtxClearBtn = nullptr;
+        mtxFollowBtn = nullptr;
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+void open_matrix_window() {
+    if (matrixWin && IsWindow(matrixWin)) {
+        if (IsIconic(matrixWin)) ShowWindow(matrixWin, SW_RESTORE);
+        SetForegroundWindow(matrixWin);
+        return;
+    }
+    RECT wr{};
+    GetWindowRect(win, &wr);
+    const int x = wr.left + 40;
+    const int y = wr.top + 40;
+    HWND mw = CreateWindowExW(0, L"OpenDVSRoutingMatrix", L"OpenDVS - Routing Matrix (TX \u00D7 RX)",
+                              WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_HSCROLL | WS_VSCROLL,
+                              x, y, 880, 620, win, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (mw) {
+        HICON bigIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR));
+        HICON smallIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR));
+        if (smallIcon) SendMessageW(mw, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
+        if (bigIcon) SendMessageW(mw, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
+        ShowWindow(mw, SW_SHOW);
+        UpdateWindow(mw);
+    }
+}
+
 LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_CREATE: {
@@ -996,6 +1868,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         startBtn = add(WC_BUTTON, L"Start", BS_OWNERDRAW, START, fBold);
         stopBtn = add(WC_BUTTON, L"Stop", BS_OWNERDRAW, STOP, fBold);
+        matrixBtn = add(WC_BUTTON, L"Routing Matrix", BS_OWNERDRAW, MATRIX_BTN, fBold);
 
         logEdit = add(WC_EDITW, L"", ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL,
                       LOG, fMono);
@@ -1084,6 +1957,12 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case STOP:
             draw_button(dis, kColPanel, kColRed, kColRed, L"Stop");
             return TRUE;
+        case MATRIX_BTN: {
+            std::wstring lbl = L"Routing Matrix";
+            if (!savedPatches.empty()) lbl += L" (" + std::to_wstring(savedPatches.size()) + L")";
+            draw_button(dis, kColPanel, kColInput, kColBorder, lbl.c_str());
+            return TRUE;
+        }
         case TONE:
             draw_toggle(dis, optTone, L"Send 1 kHz test tone", L"Replaces virtual device output while running.");
             return TRUE;
@@ -1105,14 +1984,20 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (id == TX && code == EN_CHANGE) {
             update_flow_label();
+        } else if (id == RX && code == EN_CHANGE) {
+            if (matrixWin) { sync_matrix_scrollbars(); InvalidateRect(matrixWin, nullptr, FALSE); }
         } else if (id == REFRESH) {
             refresh();
+        } else if (id == MATRIX_BTN) {
+            open_matrix_window();
         } else if (id == TONE) {
             optTone = !optTone;
             InvalidateRect(toneBtn, nullptr, FALSE);
         } else if (id == FOLLOW) {
             optFollow = !optFollow;
             InvalidateRect(followBtn, nullptr, FALSE);
+            if (mtxFollowBtn) InvalidateRect(mtxFollowBtn, nullptr, TRUE);
+            if (isRunning) send_daemon_cmd(optFollow ? "RX_FOLLOW\t1" : "RX_FOLLOW\t0");
         } else if (id == PTP_LEADER) {
             optPtpLeader = !optPtpLeader;
             InvalidateRect(ptpLeaderBtn, nullptr, FALSE);
@@ -1123,12 +2008,36 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
+    case WM_MATRIX_SYNC: {
+        bool patchChanged = false;
+        {
+            std::lock_guard<std::mutex> lk(protoMu);
+            remoteStreams = stagedStreams;
+            if (hasStagedPatches) {
+                savedPatches = stagedPatches;
+                hasStagedPatches = false;
+                patchChanged = true;
+            }
+            liveTxSigMask = stagedTxSig;
+            liveRxSigMask = stagedRxSig;
+            liveLateTicks = stagedLateTicks;
+        }
+        if (patchChanged) save_routing();
+        rebuild_matrix_columns();
+        if (matrixBtn) InvalidateRect(matrixBtn, nullptr, TRUE);
+        if (matrixWin) {
+            sync_matrix_scrollbars();
+            InvalidateRect(matrixWin, nullptr, FALSE);
+        }
+        return 0;
+    }
     case WM_LOG: {
         auto* s = reinterpret_cast<std::wstring*>(lp);
         if (s) { log_append(*s); delete s; }
         return 0;
     }
     case WM_EXIT:
+        if (childStdin) { CloseHandle(childStdin); childStdin = nullptr; }
         if (child.hProcess && WaitForSingleObject(child.hProcess, 0) == WAIT_OBJECT_0) {
             DWORD code = 0;
             GetExitCodeProcess(child.hProcess, &code);
@@ -1143,7 +2052,9 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_CLOSE:
         save_config();
+        save_routing();
         stop_daemon();
+        if (matrixWin && IsWindow(matrixWin)) DestroyWindow(matrixWin);
         DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:
@@ -1159,12 +2070,22 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     load_config();
+    load_routing();
     INITCOMMONCONTROLSEX cc{sizeof(cc), ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&cc);
 
     HICON bigIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(101), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR));
     HICON smallIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(101), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR));
     gHdrIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(101), IMAGE_ICON, 28, 28, LR_DEFAULTCOLOR));
+
+    WNDCLASSW mwc{};
+    mwc.lpfnWndProc = matrix_proc;
+    mwc.hInstance = instance;
+    mwc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    mwc.hIcon = bigIcon ? bigIcon : LoadIconW(nullptr, IDI_APPLICATION);
+    mwc.hbrBackground = nullptr;
+    mwc.lpszClassName = L"OpenDVSRoutingMatrix";
+    RegisterClassW(&mwc);
 
     WNDCLASSW wc{};
     wc.lpfnWndProc = proc;

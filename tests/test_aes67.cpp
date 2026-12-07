@@ -554,6 +554,59 @@ void test_shm_buffered_counts() {
     shm.detach();
 }
 
+void test_rx_routing_matrix_patches() {
+    dvs::Aes67Engine engine;
+    dvs::RxPatchEntry p1;
+    p1.source_device = "OpenDVS-Mac";
+    p1.multicast_ip = "239.69.33.1";
+    p1.rtp_port = 5004;
+    p1.stream_channels = 8;
+    p1.src_channel = 3;      // remote Ch 4
+    p1.local_rx_channel = 0; // -> local RX 1
+    CHECK(engine.set_rx_patch(p1));
+
+    // Fan-out from same flow/channel onto another local RX channel must reuse the same single RX route.
+    dvs::RxPatchEntry p2 = p1;
+    p2.src_channel = 5;      // remote Ch 6
+    p2.local_rx_channel = 1; // -> local RX 2
+    CHECK(engine.set_rx_patch(p2));
+
+    CHECK(engine.rx_patches().size() == 2);
+    CHECK(engine.rx_routes().size() == 1);
+
+    // Replacing an existing local RX channel replaces only that slot.
+    dvs::RxPatchEntry p1b = p1;
+    p1b.src_channel = 7;
+    CHECK(engine.set_rx_patch(p1b));
+    CHECK(engine.rx_patches().size() == 2);
+    bool foundReplaced = false;
+    for (const auto& p : engine.rx_patches()) {
+        if (p.local_rx_channel == 0) foundReplaced = (p.src_channel == 7);
+    }
+    CHECK(foundReplaced);
+
+    // Clearing all patches prunes unused multicast RX routes cleanly.
+    engine.clear_rx_patch(0);
+    CHECK(engine.rx_patches().size() == 1);
+    CHECK(engine.rx_routes().size() == 1);
+    engine.clear_all_rx_patches();
+    CHECK(engine.rx_patches().empty());
+    CHECK(engine.rx_routes().empty());
+
+    // Supporting 64x64: stream_channel_offset + 8 routes across 64 channels.
+    for (int f = 0; f < 8; ++f) {
+        dvs::RxRouteConfig r;
+        r.multicast_ip = "239.69.33." + std::to_string(f + 1);
+        r.rtp_port = 5004;
+        r.channel_count = 8;
+        r.local_start_channel = static_cast<uint16_t>(f * 8);
+        CHECK(engine.add_rx_route(r));
+    }
+    CHECK(engine.rx_routes().size() == 8);
+    CHECK(engine.rx_patches().size() == 64);
+    engine.clear_all_rx_patches();
+}
+
 } // namespace
 
 int main() {
@@ -566,6 +619,7 @@ int main() {
     test_jitter_buffer_declick_ramp();
     test_shm_bridge();
     test_shm_buffered_counts();
+    test_rx_routing_matrix_patches();
     test_plan_tx_flows();
     test_rx_sequence_tracking();
     test_tx_timestamp_progression();

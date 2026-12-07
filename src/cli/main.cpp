@@ -4,13 +4,16 @@
 #include "dvs/types.hpp"
 #include "dvs/wasapi_bridge.hpp"
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iostream>
+#include <mutex>
 #include <string>
-#include <algorithm>
 #include <thread>
 #include <vector>
 
@@ -49,8 +52,10 @@ void print_usage() {
         "      --tone-ch <n>      1-based channel for the test tone (default 1)\n"
         "      --tx-flow <ip:port:start:count>   Add a TX flow (repeatable)\n"
         "      --rx-route <ip:port:count[:local]> Add an RX route (repeatable)\n"
+        "      --rx-patch <ip:port:ch:src:local[:rate[:depth]]> Map remote channel to local RX\n"
         "      --rx-follow        Auto-subscribe to AES67 flows discovered via SAP\n"
         "                         (Dante AES67 transmit flows), mapped to free RX channels\n"
+        "      --control          Enable live stdin patch commands and structured UI status\n"
         "      --wasapi-in <dev>  Capture WASAPI input (<name|id|default>) into AES67 TX\n"
         "      --wasapi-loopback [dev]  Capture WASAPI playback loopback into AES67 TX\n"
         "      --wasapi-out <dev> Play AES67 RX audio to a WASAPI playback endpoint\n"
@@ -97,6 +102,93 @@ bool parse_channel_spec(const std::string& spec, dvs::TxFlowConfig* tx, dvs::RxR
             parts.size() == 4 ? std::max(0, std::atoi(parts[3].c_str()) - 1) : 0);
     }
     return true;
+}
+
+std::vector<std::string> split_delim(const std::string& s, char sep) {
+    std::vector<std::string> out;
+    size_t pos = 0;
+    while (true) {
+        size_t next = s.find(sep, pos);
+        out.push_back(s.substr(pos, next == std::string::npos ? std::string::npos : next - pos));
+        if (next == std::string::npos) break;
+        pos = next + 1;
+    }
+    return out;
+}
+
+bool parse_rx_patch_spec(const std::string& spec, dvs::RxPatchEntry& out, std::string* error) {
+    // mcast_ip:port:stream_ch:src_ch_1based:local_rx_1based[:rate[:depth]]
+    const auto parts = split_delim(spec, ':');
+    if (parts.size() < 5 || parts.size() > 7) {
+        if (error) *error = "expected ip:port:stream_ch:src_ch:local_rx[:rate[:depth]]";
+        return false;
+    }
+    const int port = std::atoi(parts[1].c_str());
+    const int stream_ch = std::atoi(parts[2].c_str());
+    const int src_ch = std::atoi(parts[3].c_str());
+    const int local_ch = std::atoi(parts[4].c_str());
+    if (parts[0].empty() || port <= 0 || port > 65535 ||
+        stream_ch <= 0 || stream_ch > static_cast<int>(dvs::kMaxChannelsPerAes67Flow) ||
+        src_ch <= 0 || src_ch > stream_ch || local_ch <= 0) {
+        if (error) *error = "invalid patch fields in " + spec;
+        return false;
+    }
+    out.multicast_ip = parts[0];
+    out.rtp_port = static_cast<uint16_t>(port);
+    out.stream_channels = static_cast<uint16_t>(stream_ch);
+    out.src_channel = static_cast<uint16_t>(src_ch - 1);
+    out.local_rx_channel = static_cast<uint16_t>(local_ch - 1);
+    out.sample_rate = (parts.size() >= 6 && !parts[5].empty())
+        ? static_cast<uint32_t>(std::max(8000, std::atoi(parts[5].c_str())))
+        : 48000;
+    const int depth = (parts.size() >= 7 && !parts[6].empty()) ? std::atoi(parts[6].c_str()) : 24;
+    out.bit_depth = (depth == 16) ? dvs::BitDepth::Pcm16 : ((depth == 32) ? dvs::BitDepth::Pcm32 : dvs::BitDepth::Pcm24);
+    return true;
+}
+
+std::string sanitize_tab(std::string s) {
+    for (char& c : s) {
+        if (c == '\t' || c == '\r' || c == '\n') c = ' ';
+    }
+    return s;
+}
+
+void emit_control_snapshot(dvs::Aes67Engine& engine, std::mutex& out_mu, bool include_streams) {
+    std::lock_guard<std::mutex> lk(out_mu);
+    if (include_streams) {
+        std::printf("@STREAMS_BEGIN\n");
+        for (const auto& s : engine.discovered_streams()) {
+            std::string labels;
+            for (size_t i = 0; i < s.channel_labels.size(); ++i) {
+                if (i > 0) labels += ',';
+                labels += sanitize_tab(s.channel_labels[i]);
+            }
+            std::printf("@STREAM\t%s\t%s\t%s\t%s\t%u\t%u\t%u\t%u\t%d\t%s\n",
+                        sanitize_tab(s.id).c_str(),
+                        sanitize_tab(s.session_name).c_str(),
+                        sanitize_tab(s.origin_ip).c_str(),
+                        sanitize_tab(s.multicast_ip).c_str(),
+                        static_cast<unsigned>(s.rtp_port),
+                        static_cast<unsigned>(s.channels),
+                        static_cast<unsigned>(s.sample_rate),
+                        static_cast<unsigned>(s.bit_depth),
+                        s.is_local ? 1 : 0,
+                        labels.c_str());
+        }
+        std::printf("@STREAMS_END\n");
+    }
+    std::printf("@PATCH_BEGIN\n");
+    for (const auto& p : engine.rx_patches()) {
+        std::printf("@PATCH\t%u\t%s\t%u\t%u\t%u\t%s\n",
+                    static_cast<unsigned>(p.local_rx_channel + 1),
+                    sanitize_tab(p.multicast_ip).c_str(),
+                    static_cast<unsigned>(p.rtp_port),
+                    static_cast<unsigned>(p.src_channel + 1),
+                    static_cast<unsigned>(p.stream_channels),
+                    sanitize_tab(p.source_device).c_str());
+    }
+    std::printf("@PATCH_END\n");
+    std::fflush(stdout);
 }
 
 int cmd_interfaces() {
@@ -161,10 +253,12 @@ int cmd_discover(const std::string& iface_ip, int seconds) {
 
 int cmd_run(int argc, char** argv) {
     bool rx_follow = false;
+    bool control_mode = false;
 
     dvs::EngineConfig config;
     std::vector<dvs::TxFlowConfig> tx_flows;
     std::vector<dvs::RxRouteConfig> rx_routes;
+    std::vector<dvs::RxPatchEntry> rx_patches;
     bool have_tx_flow = false;
     int seconds = 0;
 
@@ -203,7 +297,15 @@ int cmd_run(int argc, char** argv) {
                 std::fprintf(stderr, "Bad --rx-route: %s\n", error.c_str()); return 2;
             }
             rx_routes.push_back(route);
+        } else if (arg == "--rx-patch") {
+            dvs::RxPatchEntry patch;
+            std::string error;
+            if (!parse_rx_patch_spec(next("--rx-patch"), patch, &error)) {
+                std::fprintf(stderr, "Bad --rx-patch: %s\n", error.c_str()); return 2;
+            }
+            rx_patches.push_back(std::move(patch));
         } else if (arg == "--rx-follow") rx_follow = true;
+        else if (arg == "--control") control_mode = true;
         else if (arg == "--wasapi-in") {
             config.wasapi_in_device = next("--wasapi-in");
             config.wasapi_in_loopback = false;
@@ -244,6 +346,13 @@ int cmd_run(int argc, char** argv) {
             return 1;
         }
     }
+    for (const auto& patch : rx_patches) {
+        std::string error;
+        if (!engine.set_rx_patch(patch, &error)) {
+            std::fprintf(stderr, "Cannot add RX patch: %s\n", error.c_str());
+            return 1;
+        }
+    }
     engine.set_rx_follow(rx_follow);
 
     std::string error;
@@ -278,12 +387,76 @@ int cmd_run(int argc, char** argv) {
     }
     std::fflush(stdout);
 
-    const auto deadline = std::chrono::steady_clock::now() +
-        std::chrono::seconds(seconds > 0 ? seconds : 3600);
+    std::mutex out_mu;
+    std::mutex engine_mu;
+    std::atomic<bool> engine_alive{true};
+    std::thread ctrl_thread;
+    if (control_mode) {
+        ctrl_thread = std::thread([&]() {
+            std::string line;
+            while (engine_alive.load() && !g_stop && std::getline(std::cin, line)) {
+                while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+                if (line.empty()) continue;
+                const char sep = (line.find('\t') != std::string::npos) ? '\t' : ' ';
+                const auto f = split_delim(line, sep);
+                if (f.empty()) continue;
+                std::lock_guard<std::mutex> lk(engine_mu);
+                if (!engine_alive.load()) break;
+                if (f[0] == "PATCH" && f.size() >= 6) {
+                    dvs::RxPatchEntry p;
+                    const int local_ch = std::atoi(f[1].c_str());
+                    p.multicast_ip = f[2];
+                    p.rtp_port = static_cast<uint16_t>(std::atoi(f[3].c_str()));
+                    p.stream_channels = static_cast<uint16_t>(std::atoi(f[4].c_str()));
+                    const int src_ch = std::atoi(f[5].c_str());
+                    p.sample_rate = (f.size() >= 7 && !f[6].empty())
+                        ? static_cast<uint32_t>(std::atoi(f[6].c_str()))
+                        : config.sample_rate;
+                    const int d = (f.size() >= 8 && !f[7].empty()) ? std::atoi(f[7].c_str()) : 24;
+                    p.bit_depth = (d == 16) ? dvs::BitDepth::Pcm16 : ((d == 32) ? dvs::BitDepth::Pcm32 : dvs::BitDepth::Pcm24);
+                    if (f.size() >= 9) p.source_device = f[8];
+                    if (local_ch > 0 && src_ch > 0) {
+                        p.local_rx_channel = static_cast<uint16_t>(local_ch - 1);
+                        p.src_channel = static_cast<uint16_t>(src_ch - 1);
+                        std::string err;
+                        if (!engine.set_rx_patch(p, &err)) {
+                            std::lock_guard<std::mutex> olk(out_mu);
+                            std::printf("  RX patch error: %s\n", err.c_str());
+                        }
+                    }
+                    emit_control_snapshot(engine, out_mu, false);
+                } else if (f[0] == "UNPATCH" && f.size() >= 2) {
+                    const int local_ch = std::atoi(f[1].c_str());
+                    if (local_ch > 0) engine.clear_rx_patch(static_cast<uint16_t>(local_ch - 1));
+                    emit_control_snapshot(engine, out_mu, false);
+                } else if (f[0] == "CLEAR_PATCHES") {
+                    engine.clear_all_rx_patches();
+                    emit_control_snapshot(engine, out_mu, false);
+                } else if (f[0] == "RX_FOLLOW" && f.size() >= 2) {
+                    engine.set_rx_follow(std::atoi(f[1].c_str()) != 0);
+                    emit_control_snapshot(engine, out_mu, false);
+                } else if (f[0] == "TONE" && f.size() >= 2) {
+                    const bool on = std::atoi(f[1].c_str()) != 0;
+                    const int tch = (f.size() >= 3) ? std::max(1, std::atoi(f[2].c_str())) : 1;
+                    engine.set_test_tone(on, static_cast<uint16_t>(tch - 1));
+                } else if (f[0] == "QUIT") {
+                    g_stop = 1;
+                    break;
+                }
+            }
+        });
+    }
+
+    const int run_secs = (seconds > 0) ? seconds : (control_mode ? 86400 * 30 : 3600);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(run_secs);
     size_t printed_routes = rx_routes.size();
     size_t printed_notes = 0;
     while (!g_stop && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::seconds(1));
+        if (control_mode) {
+            emit_control_snapshot(engine, out_mu, true);
+        }
+        std::lock_guard<std::mutex> olk(out_mu);
         const auto active_routes = engine.rx_routes();
         for (size_t i = printed_routes; i < active_routes.size(); ++i) {
             std::printf("  RX <- %s:%u  channels %u..%u (subscribed)\n",
@@ -298,6 +471,12 @@ int cmd_run(int argc, char** argv) {
         }
         printed_notes = std::max(printed_notes, notes.size());
         const auto s = engine.stats();
+        if (control_mode) {
+            std::printf("@SIG\t%llx\t%llx\t%llu\n",
+                        static_cast<unsigned long long>(s.tx_signal_mask),
+                        static_cast<unsigned long long>(s.rx_signal_mask),
+                        static_cast<unsigned long long>(s.late_ticks));
+        }
         std::printf("tx=%llu pkt  rx=%llu pkt  lost=%llu  shm_under=%llu  tx_clip=%llu  rx_clip=%llu  ptp=%s off=%lldns\n",
                     static_cast<unsigned long long>(s.tx_packets),
                     static_cast<unsigned long long>(s.rx_packets),
@@ -310,6 +489,11 @@ int cmd_run(int argc, char** argv) {
         std::fflush(stdout);
     }
 
+    {
+        std::lock_guard<std::mutex> lk(engine_mu);
+        engine_alive.store(false);
+    }
+    if (ctrl_thread.joinable()) ctrl_thread.detach();
     engine.stop();
     std::printf("Stopped.\n");
     return 0;

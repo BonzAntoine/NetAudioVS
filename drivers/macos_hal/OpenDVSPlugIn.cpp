@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 #include "dvs/shm_bridge.hpp"
@@ -28,28 +30,78 @@ constexpr UInt32 kMaxBufferFrames = 4096;
 
 struct State {
     dvs::ShmBridge shm;
+    AudioServerPlugInHostRef host = nullptr;
     std::atomic<UInt32> ioClients{0};
     std::atomic<UInt32> bufferFrames{kZeroTimeStampPeriod};
+    std::atomic<UInt32> liveInCh{kDefaultChannels};
+    std::atomic<UInt32> liveOutCh{kDefaultChannels};
     std::atomic<UInt32> negotiatedInCh{kDefaultChannels};
     std::atomic<UInt32> negotiatedOutCh{kDefaultChannels};
     std::atomic<bool> rxPrimed{false};
+    std::atomic<bool> watchRunning{false};
+    std::thread watchThread;
     std::vector<float> rxScratch;
     std::vector<float> txScratch;
     Float64 anchorSample = 0;
     UInt64 anchorHost = 0;
     UInt64 seed = 1;
+
+    ~State() {
+        watchRunning.store(false);
+        if (watchThread.joinable()) watchThread.join();
+    }
 };
 
 State g;
 
 UInt32 output_channels() {
+    const UInt32 live = g.liveOutCh.load(std::memory_order_relaxed);
+    if (live > 0) return live;
     const UInt32 ch = g.shm.is_open() ? g.shm.tx_channels() : 0;
     return ch ? ch : kDefaultChannels;
 }
 
 UInt32 input_channels() {
+    const UInt32 live = g.liveInCh.load(std::memory_order_relaxed);
+    if (live > 0) return live;
     const UInt32 ch = g.shm.is_open() ? g.shm.rx_channels() : 0;
     return ch ? ch : kDefaultChannels;
+}
+
+void watcher_loop() {
+    dvs::ShmBridge probe;
+    UInt32 lastOut = g.liveOutCh.load(std::memory_order_relaxed);
+    UInt32 lastIn = g.liveInCh.load(std::memory_order_relaxed);
+    while (g.watchRunning.load()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        if (!g.watchRunning.load()) break;
+        if (g.ioClients.load(std::memory_order_relaxed) != 0) continue;
+
+        if (!probe.attach()) continue;
+        const UInt32 curOut = probe.tx_channels() ? probe.tx_channels() : kDefaultChannels;
+        const UInt32 curIn = probe.rx_channels() ? probe.rx_channels() : kDefaultChannels;
+        probe.detach();
+
+        if (curOut != lastOut || curIn != lastIn) {
+            lastOut = curOut;
+            lastIn = curIn;
+            g.liveOutCh.store(curOut, std::memory_order_relaxed);
+            g.liveInCh.store(curIn, std::memory_order_relaxed);
+            if (g.host != nullptr && *g.host != nullptr && (*g.host)->PropertiesChanged != nullptr) {
+                const AudioObjectPropertyAddress devAddrs[2] = {
+                    {kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain},
+                    {kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain},
+                };
+                (*g.host)->PropertiesChanged(g.host, kDeviceID, 2, devAddrs);
+                const AudioObjectPropertyAddress strAddrs[2] = {
+                    {kAudioStreamPropertyVirtualFormat, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain},
+                    {kAudioStreamPropertyPhysicalFormat, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain},
+                };
+                (*g.host)->PropertiesChanged(g.host, kStreamInID, 2, strAddrs);
+                (*g.host)->PropertiesChanged(g.host, kStreamOutID, 2, strAddrs);
+            }
+        }
+    }
 }
 
 UInt32 channels_for_scope(AudioObjectPropertyScope scope) {
@@ -323,13 +375,21 @@ OSStatus STDMETHODCALLTYPE QueryInterfaceImpl(void*, REFIID uuid, LPVOID* out) {
 ULONG STDMETHODCALLTYPE AddRefImpl(void*) { return 1; }
 ULONG STDMETHODCALLTYPE ReleaseImpl(void*) { return 1; }
 
-OSStatus STDMETHODCALLTYPE InitializeImpl(AudioServerPlugInDriverRef, AudioServerPlugInHostRef) {
+OSStatus STDMETHODCALLTYPE InitializeImpl(AudioServerPlugInDriverRef, AudioServerPlugInHostRef host) {
+    g.host = host;
     g.rxScratch.assign(static_cast<size_t>(kMaxBufferFrames) * dvs::kMaxChannels, 0.0f);
     g.txScratch.assign(static_cast<size_t>(kMaxBufferFrames) * dvs::kMaxChannels, 0.0f);
     // The daemon may not be running yet; attach() failing just means silence until it is.
     g.shm.attach();
-    g.negotiatedInCh.store(input_channels(), std::memory_order_relaxed);
-    g.negotiatedOutCh.store(output_channels(), std::memory_order_relaxed);
+    const UInt32 inCh = (g.shm.is_open() && g.shm.rx_channels()) ? g.shm.rx_channels() : kDefaultChannels;
+    const UInt32 outCh = (g.shm.is_open() && g.shm.tx_channels()) ? g.shm.tx_channels() : kDefaultChannels;
+    g.liveInCh.store(inCh, std::memory_order_relaxed);
+    g.liveOutCh.store(outCh, std::memory_order_relaxed);
+    g.negotiatedInCh.store(inCh, std::memory_order_relaxed);
+    g.negotiatedOutCh.store(outCh, std::memory_order_relaxed);
+    if (!g.watchRunning.exchange(true)) {
+        g.watchThread = std::thread(watcher_loop);
+    }
     return noErr;
 }
 

@@ -11,6 +11,54 @@ struct NetworkInterface: Identifiable, Hashable {
     var id: String { address }
 }
 
+struct DiscoveredStream: Identifiable, Hashable {
+    let id: String
+    let sessionName: String
+    let originIp: String
+    let multicastIp: String
+    let rtpPort: Int
+    let channels: Int
+    let sampleRate: Int
+    let bitDepth: Int
+    let isLocal: Bool
+    let labels: [String]
+}
+
+struct MatrixPatch: Codable, Hashable {
+    var localRxCh: Int // 0-based
+    var multicastIp: String
+    var rtpPort: Int
+    var streamChannels: Int
+    var srcCh: Int // 0-based
+    var srcDevice: String
+    var sampleRate: Int
+    var bitDepth: Int
+}
+
+struct TxColItem: Identifiable, Hashable {
+    let id: String
+    let groupTitle: String
+    let multicastIp: String
+    let rtpPort: Int
+    let streamChannels: Int
+    let ch: Int
+    let sampleRate: Int
+    let bitDepth: Int
+    let isPhantom: Bool
+}
+
+struct TxGroupSpan: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let multicastIp: String
+    let rtpPort: Int
+    let streamChannels: Int
+    let sampleRate: Int
+    let bitDepth: Int
+    let cols: [TxColItem]
+    let isPhantom: Bool
+}
+
 final class Daemon: ObservableObject {
     private enum Key {
         static let iface = "opendvs.iface"
@@ -22,6 +70,7 @@ final class Daemon: ObservableObject {
         static let rxFollow = "opendvs.rxFollow"
         static let ptpLeader = "opendvs.ptpLeader"
         static let deviceName = "opendvs.deviceName"
+        static let rxPatches = "opendvs.rxPatches"
     }
 
     private let defaults = UserDefaults.standard
@@ -34,7 +83,12 @@ final class Daemon: ObservableObject {
     @Published var latency = 4 { didSet { save(latency, Key.latency) } }
     @Published var tone = false { didSet { save(tone, Key.tone) } }
     @Published var toneChannel = 1 { didSet { save(toneChannel, Key.toneChannel) } }
-    @Published var rxFollow = true { didSet { save(rxFollow, Key.rxFollow) } }
+    @Published var rxFollow = true {
+        didSet {
+            save(rxFollow, Key.rxFollow)
+            if !loading && running { sendCommand(rxFollow ? "RX_FOLLOW\t1" : "RX_FOLLOW\t0") }
+        }
+    }
     @Published var ptpLeader = false { didSet { save(ptpLeader, Key.ptpLeader) } }
     @Published var deviceName = "OpenDVS-Church" { didSet { save(deviceName, Key.deviceName) } }
 
@@ -44,11 +98,22 @@ final class Daemon: ObservableObject {
 
     @Published var routes: [String] = []
     @Published var skipNotes: [String] = []
+    @Published var discoveredStreams: [DiscoveredStream] = []
+    @Published var rxPatches: [MatrixPatch] = []
+    @Published var txSigMask: UInt64 = 0
+    @Published var rxSigMask: UInt64 = 0
+    @Published var lateTicks: UInt64 = 0
+
     private var process: Process?
+    private var inputPipe: Pipe?
+    private var matrixWindow: NSWindow?
+    private var pendingOut = ""
+    private var stagingStreams: [DiscoveredStream] = []
+    private var stagingPatches: [MatrixPatch] = []
     let binary: String
     static let appVersion: String =
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.2.4"
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.0"
 
     init() {
         binary = Daemon.locateBinary()
@@ -70,6 +135,17 @@ final class Daemon: ObservableObject {
         if defaults.object(forKey: Key.rxFollow) != nil { rxFollow = defaults.bool(forKey: Key.rxFollow) }
         if defaults.object(forKey: Key.ptpLeader) != nil { ptpLeader = defaults.bool(forKey: Key.ptpLeader) }
         if let name = defaults.string(forKey: Key.deviceName), !name.isEmpty { deviceName = name }
+        if let data = defaults.data(forKey: Key.rxPatches),
+           let decoded = try? JSONDecoder().decode([MatrixPatch].self, from: data) {
+            rxPatches = decoded
+        }
+    }
+
+    private func savePatches() {
+        guard !loading else { return }
+        if let data = try? JSONEncoder().encode(rxPatches) {
+            defaults.set(data, forKey: Key.rxPatches)
+        }
     }
 
     private func save(_ value: Any, _ key: String) {
@@ -122,8 +198,9 @@ final class Daemon: ObservableObject {
         guard !running, !selected.isEmpty else { return }
         routes.removeAll()
         skipNotes.removeAll()
+        pendingOut = ""
         let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        var args = ["run", "--iface", selected, "--tx", "\(txChannels)", "--rx", "\(rxChannels)",
+        var args = ["run", "--control", "--iface", selected, "--tx", "\(txChannels)", "--rx", "\(rxChannels)",
                     "--latency", "\(latency)"]
         if !name.isEmpty { args += ["--name", name] }
         if tone {
@@ -133,12 +210,17 @@ final class Daemon: ObservableObject {
         }
         if rxFollow { args.append("--rx-follow") }
         if ptpLeader { args.append("--ptp-leader") }
+        for p in rxPatches where p.localRxCh >= 0 && p.localRxCh < rxChannels {
+            args += ["--rx-patch", "\(p.multicastIp):\(p.rtpPort):\(p.streamChannels):\(p.srcCh + 1):\(p.localRxCh + 1):\(p.sampleRate):\(p.bitDepth)"]
+        }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: binary)
         p.arguments = args
         let pipe = Pipe()
+        let inPipe = Pipe()
         p.standardOutput = pipe
         p.standardError = pipe
+        p.standardInput = inPipe
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             guard let text = String(data: data, encoding: .utf8), !text.isEmpty else { return }
@@ -147,6 +229,7 @@ final class Daemon: ObservableObject {
         do {
             try p.run()
             process = p
+            inputPipe = inPipe
             running = true
             status = "Starting..."
         } catch {
@@ -154,9 +237,125 @@ final class Daemon: ObservableObject {
         }
     }
 
+    private func sendCommand(_ cmd: String) {
+        guard running, let fh = inputPipe?.fileHandleForWriting,
+              let data = (cmd + "\n").data(using: .utf8) else { return }
+        try? fh.write(contentsOf: data)
+    }
+
+    private func cleanTab(_ s: String) -> String {
+        s.replacingOccurrences(of: "\t", with: " ")
+         .replacingOccurrences(of: "\r", with: " ")
+         .replacingOccurrences(of: "\n", with: " ")
+    }
+
+    func setPatch(localRxCh: Int, col: TxColItem) {
+        rxPatches.removeAll { $0.localRxCh == localRxCh }
+        let p = MatrixPatch(localRxCh: localRxCh, multicastIp: col.multicastIp, rtpPort: col.rtpPort,
+                            streamChannels: col.streamChannels, srcCh: col.ch, srcDevice: col.groupTitle,
+                            sampleRate: col.sampleRate, bitDepth: col.bitDepth)
+        rxPatches.append(p)
+        savePatches()
+        if running {
+            sendCommand("PATCH\t\(localRxCh + 1)\t\(p.multicastIp)\t\(p.rtpPort)\t\(p.streamChannels)\t\(p.srcCh + 1)\t\(p.sampleRate)\t\(p.bitDepth)\t\(cleanTab(p.srcDevice))")
+        }
+    }
+
+    func clearPatch(localRxCh: Int) {
+        rxPatches.removeAll { $0.localRxCh == localRxCh }
+        savePatches()
+        if running { sendCommand("UNPATCH\t\(localRxCh + 1)") }
+    }
+
+    func clearAllPatches() {
+        rxPatches.removeAll()
+        savePatches()
+        if running { sendCommand("CLEAR_PATCHES") }
+    }
+
+    func patchGroup1to1(_ group: TxGroupSpan, baseRx: Int = 0) {
+        for (idx, col) in group.cols.enumerated() where baseRx + idx < rxChannels {
+            setPatch(localRxCh: baseRx + idx, col: col)
+        }
+    }
+
+    func patchAll1to1() {
+        var nextRx = 0
+        for g in matrixGroups() where !g.isPhantom {
+            for col in g.cols where nextRx < rxChannels {
+                setPatch(localRxCh: nextRx, col: col)
+                nextRx += 1
+            }
+        }
+    }
+
+    func matrixGroups() -> [TxGroupSpan] {
+        var groups: [TxGroupSpan] = []
+        for s in discoveredStreams where !s.isLocal {
+            let key = "\(s.multicastIp):\(s.rtpPort)"
+            let title = s.sessionName.isEmpty ? s.multicastIp : s.sessionName
+            let cols = (0..<max(s.channels, 1)).map { ch in
+                TxColItem(id: "\(key)#\(ch)", groupTitle: title, multicastIp: s.multicastIp,
+                          rtpPort: s.rtpPort, streamChannels: s.channels, ch: ch,
+                          sampleRate: s.sampleRate, bitDepth: s.bitDepth, isPhantom: false)
+            }
+            groups.append(TxGroupSpan(id: key, title: title, multicastIp: s.multicastIp,
+                                      rtpPort: s.rtpPort, streamChannels: s.channels,
+                                      sampleRate: s.sampleRate, bitDepth: s.bitDepth,
+                                      cols: cols, isPhantom: false))
+        }
+        for p in rxPatches {
+            let key = "\(p.multicastIp):\(p.rtpPort)"
+            if !groups.contains(where: { $0.id == key }) {
+                let title = p.srcDevice.isEmpty ? "\(p.multicastIp) (offline)" : "\(p.srcDevice) (offline)"
+                let cols = (0..<max(p.streamChannels, 1)).map { ch in
+                    TxColItem(id: "\(key)#\(ch)", groupTitle: title, multicastIp: p.multicastIp,
+                              rtpPort: p.rtpPort, streamChannels: p.streamChannels, ch: ch,
+                              sampleRate: p.sampleRate, bitDepth: p.bitDepth, isPhantom: true)
+                }
+                groups.append(TxGroupSpan(id: key, title: title, multicastIp: p.multicastIp,
+                                          rtpPort: p.rtpPort, streamChannels: p.streamChannels,
+                                          sampleRate: p.sampleRate, bitDepth: p.bitDepth,
+                                          cols: cols, isPhantom: true))
+            }
+        }
+        return groups
+    }
+
+    func isStreamOnline(mcast: String, port: Int) -> Bool {
+        discoveredStreams.contains { !$0.isLocal && $0.multicastIp == mcast && $0.rtpPort == port }
+    }
+
+    func openRoutingMatrix() {
+        if let w = matrixWindow {
+            w.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 880, height: 620),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "OpenDVS - Routing Matrix (TX \u{00D7} RX)"
+        win.isReleasedWhenClosed = false
+        win.center()
+        win.setFrameAutosaveName("OpenDVSRoutingMatrix")
+        win.contentView = NSHostingView(rootView: RoutingMatrixView(daemon: self))
+        win.makeKeyAndOrderFront(nil)
+        matrixWindow = win
+    }
+
     private func consume(_ text: String) {
-        for line in text.split(separator: "\n") {
-            let s = String(line)
+        pendingOut += text
+        while let nl = pendingOut.firstIndex(of: "\n") {
+            let s = String(pendingOut[..<nl]).trimmingCharacters(in: .newlines)
+            pendingOut.removeSubrange(...nl)
+            if s.hasPrefix("@") {
+                handleProto(s)
+                continue
+            }
             if s.contains("tx=") || s.contains("ptp=") { status = s }
             if s.contains("RX <-") {
                 let entry = s.trimmingCharacters(in: .whitespaces)
@@ -173,11 +372,57 @@ final class Daemon: ObservableObject {
         }
     }
 
+    private func handleProto(_ line: String) {
+        if line == "@STREAMS_BEGIN" {
+            stagingStreams.removeAll()
+        } else if line.hasPrefix("@STREAM\t") {
+            let f = line.components(separatedBy: "\t")
+            if f.count >= 10 {
+                let labels = f.count >= 11 && !f[10].isEmpty ? f[10].components(separatedBy: ",") : []
+                stagingStreams.append(DiscoveredStream(
+                    id: f[1], sessionName: f[2], originIp: f[3], multicastIp: f[4],
+                    rtpPort: Int(f[5]) ?? 5004, channels: Int(f[6]) ?? 8,
+                    sampleRate: Int(f[7]) ?? 48000, bitDepth: Int(f[8]) ?? 24,
+                    isLocal: (Int(f[9]) ?? 0) != 0, labels: labels))
+            }
+        } else if line == "@STREAMS_END" {
+            discoveredStreams = stagingStreams
+        } else if line == "@PATCH_BEGIN" {
+            stagingPatches.removeAll()
+        } else if line.hasPrefix("@PATCH\t") {
+            let f = line.components(separatedBy: "\t")
+            if f.count >= 6, let local = Int(f[1]), let port = Int(f[3]),
+               let src = Int(f[4]), let sch = Int(f[5]), local > 0, src > 0, sch > 0 {
+                let dev = f.count >= 7 ? f[6] : ""
+                stagingPatches.append(MatrixPatch(
+                    localRxCh: local - 1, multicastIp: f[2], rtpPort: port,
+                    streamChannels: sch, srcCh: src - 1, srcDevice: dev,
+                    sampleRate: 48000, bitDepth: 24))
+            }
+        } else if line == "@PATCH_END" {
+            rxPatches = stagingPatches
+            savePatches()
+        } else if line.hasPrefix("@SIG\t") {
+            let f = line.components(separatedBy: "\t")
+            if f.count >= 4 {
+                txSigMask = UInt64(f[1], radix: 16) ?? 0
+                rxSigMask = UInt64(f[2], radix: 16) ?? 0
+                lateTicks = UInt64(f[3]) ?? 0
+            }
+        }
+    }
+
     func stop() {
+        if running { sendCommand("QUIT") }
+        try? inputPipe?.fileHandleForWriting.close()
+        inputPipe = nil
         process?.terminate()
         process = nil
         running = false
         ptp = "free"
+        txSigMask = 0
+        rxSigMask = 0
+        lateTicks = 0
         routes.removeAll()
         skipNotes.removeAll()
         status = "Stopped"
@@ -261,6 +506,11 @@ struct PanelView: View {
                 .foregroundColor(.secondary)
                 .padding(.top, 3)
             Spacer()
+            Button { daemon.openRoutingMatrix() } label: {
+                Text(daemon.rxPatches.isEmpty ? "Routing Matrix" : "Routing Matrix (\(daemon.rxPatches.count))")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .buttonStyle(.bordered)
             Circle().fill(daemon.running ? Color.green : Color.gray).frame(width: 9, height: 9)
             Text(daemon.running ? "RUNNING" : "STOPPED")
                 .font(.system(size: 11, weight: .bold, design: .monospaced))
@@ -375,7 +625,6 @@ struct PanelView: View {
             }
             Toggle("Auto-follow discovered AES67 RX flows", isOn: $daemon.rxFollow)
                 .toggleStyle(.switch)
-                .disabled(daemon.running)
             if !daemon.routes.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(daemon.routes, id: \.self) { route in
@@ -460,5 +709,163 @@ struct PanelView: View {
             .frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+struct RoutingMatrixView: View {
+    @ObservedObject var daemon: Daemon
+    @State private var hoverCol: String?
+    @State private var hoverRow: Int?
+
+    private let panel = Color(red: 0.12, green: 0.13, blue: 0.14)
+    private let raised = Color(red: 0.18, green: 0.19, blue: 0.20)
+    private let canvas = Color(red: 0.10, green: 0.11, blue: 0.12)
+    private let accent = Color(red: 0.18, green: 0.55, blue: 0.82)
+    private let border = Color.white.opacity(0.08)
+    private let leftW: CGFloat = 216
+    private let cellW: CGFloat = 30
+    private let cellH: CGFloat = 26
+
+    var body: some View {
+        let groups = daemon.matrixGroups()
+        let cols = groups.flatMap { $0.cols }
+        let rxCount = max(daemon.rxChannels, 1)
+
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text("TX \u{00D7} RX Routing Matrix  \u{00B7}  \(groups.count) flow(s) (\(cols.count) TX ch)  \u{00B7}  \(rxCount) RX ch  \u{00B7}  \(daemon.rxPatches.count) patched")
+                    .font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Toggle("Auto-follow", isOn: $daemon.rxFollow).toggleStyle(.switch)
+                Button("1:1 All") { daemon.patchAll1to1() }.buttonStyle(.borderedProminent).tint(accent)
+                Button("Clear All") { daemon.clearAllPatches() }.buttonStyle(.bordered)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(panel)
+
+            Divider().overlay(border)
+
+            ScrollView([.horizontal, .vertical]) {
+                VStack(alignment: .leading, spacing: 0) {
+                    // Column header row
+                    HStack(spacing: 0) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("LOCAL RX  \\  REMOTE TX")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(accent)
+                            Text(daemon.deviceName)
+                                .font(.caption)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(width: leftW, height: 60, alignment: .leading)
+                        .background(raised)
+                        .overlay(Rectangle().stroke(border, lineWidth: 1))
+
+                        ForEach(groups) { grp in
+                            VStack(spacing: 0) {
+                                HStack(spacing: 4) {
+                                    Text(grp.title)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(grp.isPhantom ? .orange : accent)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 2)
+                                    if !grp.isPhantom && grp.cols.count >= 2 {
+                                        Button("1:1") { daemon.patchGroup1to1(grp) }
+                                            .font(.system(size: 10, weight: .bold))
+                                            .buttonStyle(.bordered)
+                                            .controlSize(.mini)
+                                    }
+                                }
+                                .padding(.horizontal, 6)
+                                .frame(width: cellW * CGFloat(grp.cols.count), height: 34)
+                                .background(grp.isPhantom ? Color.orange.opacity(0.12) : raised)
+
+                                HStack(spacing: 0) {
+                                    ForEach(grp.cols) { col in
+                                        Text("\(col.ch + 1)")
+                                            .font(.system(size: 10, design: .monospaced))
+                                            .foregroundColor(hoverCol == col.id ? .white : .secondary)
+                                            .frame(width: cellW, height: 26)
+                                            .background(hoverCol == col.id ? Color.white.opacity(0.08) : panel)
+                                            .overlay(Rectangle().stroke(border, lineWidth: 0.5))
+                                    }
+                                }
+                            }
+                            .overlay(Rectangle().stroke(Color.white.opacity(0.16), lineWidth: 1))
+                        }
+                    }
+
+                    if cols.isEmpty {
+                        Text(daemon.running
+                             ? "Listening for AES67 transmitters via SAP (239.255.255.255:9875)... Start OpenDVS on another Mac/Windows PC or enable AES67 on Dante."
+                             : "Press Start to discover AES67 transmitters on the LAN, then click TX \u{00D7} RX intersections to patch.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .padding(20)
+                    }
+
+                    // Receiver rows
+                    ForEach(0..<rxCount, id: \.self) { row in
+                        let activePatch = daemon.rxPatches.first { $0.localRxCh == row }
+                        let hasSig = row < 64 && ((daemon.rxSigMask & (1 << row)) != 0)
+                        HStack(spacing: 0) {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(hasSig ? Color.green : Color.gray.opacity(0.35))
+                                    .frame(width: 7, height: 7)
+                                Text("RX \(row + 1)")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundColor(hoverRow == row ? .white : .secondary)
+                                Spacer(minLength: 4)
+                                if let p = activePatch {
+                                    let shortDev = p.srcDevice.components(separatedBy: " : ").first ?? p.multicastIp
+                                    Text("\(shortDev):\(p.srcCh + 1)")
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundColor(daemon.isStreamOnline(mcast: p.multicastIp, port: p.rtpPort) ? .green : .orange)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(width: leftW, height: cellH)
+                            .background(hoverRow == row ? Color.white.opacity(0.07) : panel)
+                            .overlay(Rectangle().stroke(border, lineWidth: 0.5))
+
+                            ForEach(cols) { col in
+                                let checked = activePatch?.multicastIp == col.multicastIp &&
+                                    activePatch?.rtpPort == col.rtpPort &&
+                                    activePatch?.srcCh == col.ch
+                                let online = daemon.isStreamOnline(mcast: col.multicastIp, port: col.rtpPort)
+                                let hi = (hoverRow == row || hoverCol == col.id)
+                                ZStack {
+                                    Rectangle()
+                                        .fill(hi ? Color.white.opacity(0.06) : (row % 2 == 0 ? canvas : Color.white.opacity(0.02)))
+                                    if checked {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 15))
+                                            .foregroundColor(online ? .green : .orange)
+                                    }
+                                }
+                                .frame(width: cellW, height: cellH)
+                                .overlay(Rectangle().stroke(border, lineWidth: 0.5))
+                                .contentShape(Rectangle())
+                                .onHover { inside in
+                                    if inside { hoverCol = col.id; hoverRow = row }
+                                }
+                                .onTapGesture {
+                                    if checked {
+                                        daemon.clearPatch(localRxCh: row)
+                                    } else {
+                                        daemon.setPatch(localRxCh: row, col: col)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .background(canvas)
+        }
+        .preferredColorScheme(.dark)
     }
 }

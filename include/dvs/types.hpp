@@ -7,11 +7,11 @@
 
 namespace dvs {
 
-inline constexpr const char* kVersionString = "0.2.4";
+inline constexpr const char* kVersionString = "0.3.0";
 
 // Basic DVS feature constants (AES67 compatible)
 inline constexpr uint32_t kMaxChannels = 64;
-inline constexpr uint32_t kMaxFlows = 16;
+inline constexpr uint32_t kMaxFlows = 64;
 inline constexpr uint32_t kMaxChannelsPerAes67Flow = 8;
 inline constexpr uint32_t kSamplesPerPacket1ms = 48; // 48 kHz * 1 ms
 
@@ -94,6 +94,18 @@ struct RxRouteConfig {
     BitDepth bit_depth = BitDepth::Pcm24;
     uint32_t sample_rate = 48000;
     bool enabled = true;
+};
+
+struct RxPatchEntry {
+    std::string stream_id;
+    std::string source_device;
+    std::string multicast_ip;
+    uint16_t rtp_port = 5004;
+    uint16_t stream_channels = 8;
+    BitDepth bit_depth = BitDepth::Pcm24;
+    uint32_t sample_rate = 48000;
+    uint16_t src_channel = 0;      // 0-based channel inside remote flow
+    uint16_t local_rx_channel = 0; // 0-based channel inside local RX device
 };
 
 struct EngineConfig {

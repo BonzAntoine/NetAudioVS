@@ -2,6 +2,21 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
+## [0.3.0] - 2026-12-07
+
+### Added
+- **Dante-Controller-Style `TX × RX` Routing Matrix UI (`apps/windows/main.cpp`, `apps/macos/main.swift`):**
+  - Added a dedicated resizable **Routing Matrix (`TX × RX`)** window to both the Windows (`Win32` double-buffered dark matrix) and macOS (`SwiftUI` `RoutingMatrixView`) Control Panels, displaying discovered SAP/SDP transmitters as columns grouped per flow and local OpenDVS RX channels (`1..64`) as rows with hover crosshairs, live RX signal LEDs, per-flow `[1:1]` buttons, **`1:1 All`**, **`Clear All`**, live **`Auto-follow`** toggle, and persistent preset storage (`%APPDATA%\OpenDVS\routing.txt` on Windows, `UserDefaults` JSON on macOS).
+- **Per-Channel Crosspoint Engine & Live Control IPC (`include/dvs/types.hpp`, `include/dvs/aes67_engine.hpp`, `src/core/aes67_engine.cpp`, `src/cli/main.cpp`):**
+  - Added `RxPatchEntry`, live `set_rx_patch()` / `clear_rx_patch()` / `clear_all_rx_patches()`, single-socket flow sharing per multicast stream with arbitrary `src_channel -> local_rx_channel` crosspoint & fan-out mapping, raised `kMaxFlows` to `64`, implemented `RxRouteConfig::stream_channel_offset`, and added `tx_signal_mask` / `rx_signal_mask` signal telemetry.
+  - Added `opendvs run --control` (`stdin` commands `PATCH`, `UNPATCH`, `CLEAR_PATCHES`, `RX_FOLLOW`, `TONE`, `QUIT` and `@STREAM` / `@PATCH` / `@SIG` snapshots) and `--rx-patch` CLI options.
+- **Dynamic CoreAudio Channel Notification (`drivers/macos_hal/OpenDVSPlugIn.cpp`, `tests/test_hal_plugin.cpp`):**
+  - Stored `AudioServerPlugInHostRef` in `InitializeImpl` and added a non-blocking SHM channel watcher that triggers `PropertiesChanged` when daemon TX/RX channel counts change (`2`, `4`, `8`, `16`, `32`, `64`) without restarting `coreaudiod`.
+- **Matrix Unit Tests (`tests/test_aes67.cpp`):** Added `test_rx_routing_matrix_patches` covering crosspoint assignment, flow sharing, fan-out, pruning, and `64`-channel routing.
+
+### Changed
+- Bumped shared version strings and bundle metadata (`kVersionString`, `CMakeLists.txt`, `Info.plist`, Windows installer `DisplayVersion`) to `0.3.0`.
+
 ## [0.2.4] - 2026-12-07
 
 ### Fixed

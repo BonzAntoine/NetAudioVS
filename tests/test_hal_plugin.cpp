@@ -108,7 +108,11 @@ int main(int argc, char** argv) {
 
     auto** queried_ref = reinterpret_cast<AudioServerPlugInDriverInterface**>(out);
     CHECK(queried_ref != nullptr && *queried_ref == iface);
-    CHECK((*queried_ref)->Initialize(queried_ref, reinterpret_cast<AudioServerPlugInHostRef>(queried_ref)) == noErr);
+    static AudioServerPlugInHostInterface host_iface{};
+    host_iface.PropertiesChanged = [](AudioServerPlugInHostRef, AudioObjectID, UInt32,
+                                      const AudioObjectPropertyAddress*) -> OSStatus { return noErr; };
+    AudioServerPlugInHostInterface* host_ptr = &host_iface;
+    CHECK((*queried_ref)->Initialize(queried_ref, &host_ptr) == noErr);
 
     // --- Device object -----------------------------------------------------------------
     CFStringRef name = nullptr;

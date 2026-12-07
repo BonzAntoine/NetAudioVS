@@ -178,6 +178,9 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
     has_tx_rtp_ts_ = false;
     tx_rtp_ts_ = 0;
     tx_shm_primed_ = false;
+    tx_sig_window_ = 0;
+    rx_sig_window_ = 0;
+    next_rx_local_ = 0;
 
     const uint32_t frames = std::max<uint32_t>(1, config_.sample_rate / 1000);
     tx_block_.assign(static_cast<size_t>(frames) * config_.tx_channels, 0.0f);
@@ -268,6 +271,9 @@ void Aes67Engine::stop() {
             delete route;
         }
         rx_routes_.clear();
+        rx_patches_.clear();
+        follow_notes_.clear();
+        next_rx_local_ = 0;
     }
     sap_.stop();
     ptp_.stop();
@@ -299,16 +305,26 @@ bool Aes67Engine::add_tx_flow(const TxFlowConfig& flow, std::string* error) {
     return true;
 }
 
-bool Aes67Engine::spawn_rx_route(const RxRouteConfig& route, std::string* error) {
+bool Aes67Engine::ensure_rx_route_locked(const RxRouteConfig& route, RxRouteState** out_route, std::string* error) {
+    for (auto* existing : rx_routes_) {
+        if (existing->config.multicast_ip == route.multicast_ip &&
+            existing->config.rtp_port == route.rtp_port) {
+            if (route.channel_count > existing->config.channel_count &&
+                route.channel_count <= kMaxChannelsPerAes67Flow &&
+                !running_.load()) {
+                existing->config.channel_count = route.channel_count;
+            }
+            if (out_route) *out_route = existing;
+            return true;
+        }
+    }
     if (rx_routes_.size() >= kMaxFlows) {
         if (error) *error = "maximum RX route count reached";
         return false;
     }
     if (route.channel_count == 0 || route.channel_count > kMaxChannelsPerAes67Flow ||
-        route.sample_rate == 0 ||
-        static_cast<uint32_t>(route.local_start_channel) + route.channel_count > config_.rx_channels ||
-        route.multicast_ip.empty() || route.rtp_port == 0) {
-        if (error) *error = "invalid RX route or local channel range";
+        route.sample_rate == 0 || route.multicast_ip.empty() || route.rtp_port == 0) {
+        if (error) *error = "invalid RX flow specification";
         return false;
     }
 
@@ -330,8 +346,59 @@ bool Aes67Engine::spawn_rx_route(const RxRouteConfig& route, std::string* error)
         state->thread = std::thread(&Aes67Engine::rx_loop, this, state);
     }
 
-
     rx_routes_.push_back(state);
+    if (out_route) *out_route = state;
+    return true;
+}
+
+void Aes67Engine::prune_unused_rx_routes_locked() {
+    std::vector<RxRouteState*> kept;
+    kept.reserve(rx_routes_.size());
+    for (auto* r : rx_routes_) {
+        bool in_use = false;
+        for (const auto& p : rx_patches_) {
+            if (p.multicast_ip == r->config.multicast_ip && p.rtp_port == r->config.rtp_port) {
+                in_use = true;
+                break;
+            }
+        }
+        if (in_use) {
+            kept.push_back(r);
+        } else {
+            r->active.store(false);
+            r->socket.close();
+            if (r->thread.joinable()) r->thread.join();
+            delete r;
+        }
+    }
+    rx_routes_.swap(kept);
+}
+
+bool Aes67Engine::spawn_rx_route(const RxRouteConfig& route, std::string* error) {
+    if (static_cast<uint32_t>(route.local_start_channel) + route.channel_count >
+        (running_.load() ? config_.rx_channels : kMaxChannels)) {
+        if (error) *error = "invalid RX route or local channel range";
+        return false;
+    }
+    if (!ensure_rx_route_locked(route, nullptr, error)) return false;
+
+    for (uint16_t c = 0; c < route.channel_count; ++c) {
+        const uint16_t local_ch = static_cast<uint16_t>(route.local_start_channel + c);
+        rx_patches_.erase(
+            std::remove_if(rx_patches_.begin(), rx_patches_.end(),
+                           [local_ch](const RxPatchEntry& p) { return p.local_rx_channel == local_ch; }),
+            rx_patches_.end());
+        RxPatchEntry entry;
+        entry.stream_id = route.stream_id;
+        entry.multicast_ip = route.multicast_ip;
+        entry.rtp_port = route.rtp_port;
+        entry.stream_channels = route.channel_count;
+        entry.bit_depth = route.bit_depth;
+        entry.sample_rate = route.sample_rate;
+        entry.src_channel = static_cast<uint16_t>(route.stream_channel_offset + c);
+        entry.local_rx_channel = local_ch;
+        rx_patches_.push_back(std::move(entry));
+    }
     return true;
 }
 
@@ -342,6 +409,92 @@ bool Aes67Engine::add_rx_route(const RxRouteConfig& route, std::string* error) {
     }
     std::lock_guard<std::mutex> routes_lock(routes_mutex_);
     return spawn_rx_route(route, error);
+}
+
+bool Aes67Engine::set_rx_patch(const RxPatchEntry& patch, std::string* error) {
+    std::lock_guard<std::mutex> routes_lock(routes_mutex_);
+    const uint16_t maxRx = running_.load() ? config_.rx_channels : static_cast<uint16_t>(kMaxChannels);
+    if (patch.local_rx_channel >= maxRx || patch.src_channel >= patch.stream_channels ||
+        patch.stream_channels == 0 || patch.stream_channels > kMaxChannelsPerAes67Flow ||
+        patch.multicast_ip.empty() || patch.rtp_port == 0) {
+        if (error) *error = "invalid RX patch channel or stream flow";
+        return false;
+    }
+
+    RxRouteConfig rc;
+    rc.stream_id = patch.stream_id;
+    rc.multicast_ip = patch.multicast_ip;
+    rc.rtp_port = patch.rtp_port;
+    rc.channel_count = patch.stream_channels;
+    rc.bit_depth = patch.bit_depth;
+    rc.sample_rate = patch.sample_rate ? patch.sample_rate : config_.sample_rate;
+    rc.local_start_channel = 0;
+    if (!ensure_rx_route_locked(rc, nullptr, error)) return false;
+
+    rx_patches_.erase(
+        std::remove_if(rx_patches_.begin(), rx_patches_.end(),
+                       [&](const RxPatchEntry& p) { return p.local_rx_channel == patch.local_rx_channel; }),
+        rx_patches_.end());
+    rx_patches_.push_back(patch);
+    prune_unused_rx_routes_locked();
+    return true;
+}
+
+void Aes67Engine::clear_rx_patch(uint16_t local_rx_channel) {
+    std::lock_guard<std::mutex> routes_lock(routes_mutex_);
+    const size_t before = rx_patches_.size();
+    rx_patches_.erase(
+        std::remove_if(rx_patches_.begin(), rx_patches_.end(),
+                       [local_rx_channel](const RxPatchEntry& p) {
+                           return p.local_rx_channel == local_rx_channel;
+                       }),
+        rx_patches_.end());
+    if (rx_patches_.size() != before) {
+        prune_unused_rx_routes_locked();
+    }
+}
+
+void Aes67Engine::clear_all_rx_patches() {
+    std::lock_guard<std::mutex> routes_lock(routes_mutex_);
+    rx_patches_.clear();
+    next_rx_local_ = 0;
+    prune_unused_rx_routes_locked();
+}
+
+bool Aes67Engine::apply_rx_patch_list(const std::vector<RxPatchEntry>& patches, std::string* error) {
+    std::lock_guard<std::mutex> routes_lock(routes_mutex_);
+    rx_patches_.clear();
+    for (const auto& patch : patches) {
+        const uint16_t maxRx = running_.load() ? config_.rx_channels : static_cast<uint16_t>(kMaxChannels);
+        if (patch.local_rx_channel >= maxRx || patch.src_channel >= patch.stream_channels ||
+            patch.stream_channels == 0 || patch.stream_channels > kMaxChannelsPerAes67Flow ||
+            patch.multicast_ip.empty() || patch.rtp_port == 0) {
+            continue;
+        }
+        RxRouteConfig rc;
+        rc.stream_id = patch.stream_id;
+        rc.multicast_ip = patch.multicast_ip;
+        rc.rtp_port = patch.rtp_port;
+        rc.channel_count = patch.stream_channels;
+        rc.bit_depth = patch.bit_depth;
+        rc.sample_rate = patch.sample_rate ? patch.sample_rate : config_.sample_rate;
+        if (!ensure_rx_route_locked(rc, nullptr, error)) {
+            prune_unused_rx_routes_locked();
+            return false;
+        }
+        rx_patches_.erase(
+            std::remove_if(rx_patches_.begin(), rx_patches_.end(),
+                           [&](const RxPatchEntry& p) { return p.local_rx_channel == patch.local_rx_channel; }),
+            rx_patches_.end());
+        rx_patches_.push_back(patch);
+    }
+    prune_unused_rx_routes_locked();
+    return true;
+}
+
+std::vector<RxPatchEntry> Aes67Engine::rx_patches() const {
+    std::lock_guard<std::mutex> lk(routes_mutex_);
+    return rx_patches_;
 }
 
 std::vector<RxRouteConfig> Aes67Engine::rx_routes() const {
@@ -399,9 +552,27 @@ void Aes67Engine::follow_discovered_streams() {
         }
         if (known) continue;
 
-        if (static_cast<uint32_t>(next_rx_local_) + stream.channels > config_.rx_channels) {
+        bool used[kMaxChannels]{};
+        for (const auto& p : rx_patches_) {
+            if (p.local_rx_channel < kMaxChannels) used[p.local_rx_channel] = true;
+        }
+        std::vector<uint16_t> free_slots;
+        for (uint16_t ch = 0; ch < config_.rx_channels && ch < kMaxChannels; ++ch) {
+            if (!used[ch]) free_slots.push_back(ch);
+        }
+        if (free_slots.size() < stream.channels) {
             note(stream, "no free local RX channels left (raise --rx)");
             continue;
+        }
+
+        // Prefer contiguous block starting at next_rx_local_ if available, else first free slots.
+        uint16_t contiguous_start = config_.rx_channels;
+        for (uint16_t start = 0; start + stream.channels <= config_.rx_channels; ++start) {
+            bool ok = true;
+            for (uint16_t c = 0; c < stream.channels; ++c) {
+                if (used[start + c]) { ok = false; break; }
+            }
+            if (ok) { contiguous_start = start; break; }
         }
 
         RxRouteConfig route;
@@ -409,14 +580,33 @@ void Aes67Engine::follow_discovered_streams() {
         route.multicast_ip = stream.multicast_ip;
         route.rtp_port = stream.rtp_port;
         route.stream_channel_offset = 0;
-        route.local_start_channel = next_rx_local_;
+        route.local_start_channel = (contiguous_start < config_.rx_channels) ? contiguous_start : free_slots[0];
         route.channel_count = stream.channels;
         route.payload_type = stream.payload_type;
         route.bit_depth = stream.bit_depth;
         route.sample_rate = stream.sample_rate;
         std::string error;
-        if (spawn_rx_route(route, &error)) {
-            next_rx_local_ = static_cast<uint16_t>(next_rx_local_ + stream.channels);
+        if (ensure_rx_route_locked(route, nullptr, &error)) {
+            for (uint16_t c = 0; c < stream.channels; ++c) {
+                RxPatchEntry entry;
+                entry.stream_id = stream.id;
+                entry.source_device = stream.session_name;
+                entry.multicast_ip = stream.multicast_ip;
+                entry.rtp_port = stream.rtp_port;
+                entry.stream_channels = stream.channels;
+                entry.bit_depth = stream.bit_depth;
+                entry.sample_rate = stream.sample_rate;
+                entry.src_channel = c;
+                entry.local_rx_channel = (contiguous_start < config_.rx_channels)
+                    ? static_cast<uint16_t>(contiguous_start + c)
+                    : free_slots[c];
+                rx_patches_.push_back(std::move(entry));
+            }
+            if (contiguous_start < config_.rx_channels) {
+                next_rx_local_ = std::max<uint16_t>(
+                    next_rx_local_,
+                    static_cast<uint16_t>(contiguous_start + stream.channels));
+            }
         } else {
             note(stream, "subscribe failed: " + error);
         }
@@ -504,7 +694,14 @@ void Aes67Engine::io_loop() {
             ++stats_.late_ticks;
             next = std::chrono::steady_clock::now();
         }
-        if ((tick % 100) == 0) shm_.note_daemon_heartbeat();
+        if ((tick % 100) == 0) {
+            shm_.note_daemon_heartbeat();
+            std::lock_guard<std::mutex> lk(stats_mutex_);
+            stats_.tx_signal_mask = tx_sig_window_;
+            stats_.rx_signal_mask = rx_sig_window_;
+            tx_sig_window_ = 0;
+            rx_sig_window_ = 0;
+        }
         if (!wdm_.is_open() && (tick % 1000) == 0) wdm_.open();
     }
 #ifdef _WIN32
@@ -573,10 +770,20 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
             tick_tx_underruns = frames - effective_got;
         }
         if (effective_got > 0) {
-            for (float s : tx_block_) {
-                if (s >= 0.99995f || s <= -0.99995f) ++tick_tx_clips;
+            const uint16_t lim = std::min<uint16_t>(tx_channels, 64);
+            for (uint32_t f = 0; f < frames; ++f) {
+                const float* row = &tx_block_[static_cast<size_t>(f) * tx_channels];
+                for (uint16_t c = 0; c < lim; ++c) {
+                    const float s = row[c];
+                    if (s >= 0.99995f || s <= -0.99995f) ++tick_tx_clips;
+                    if (s > 0.0005f || s < -0.0005f) tx_sig_window_ |= (1ULL << c);
+                }
             }
         }
+    }
+    if (test_tone_.load()) {
+        const uint16_t tch = std::min<uint16_t>(test_tone_channel_.load(), tx_channels - 1);
+        if (tch < 64) tx_sig_window_ |= (1ULL << tch);
     }
 
     if (tx_flows_.empty()) {
@@ -626,28 +833,45 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
 }
 
 void Aes67Engine::rx_tick(uint32_t frames) {
-    if (rx_routes_.empty()) return;
     std::lock_guard<std::mutex> routes_lock(routes_mutex_);
+    if (rx_routes_.empty() && rx_patches_.empty()) return;
     const uint16_t rx_channels = config_.rx_channels;
     std::fill(rx_block_.begin(), rx_block_.end(), 0.0f);
 
     for (auto* route : rx_routes_) {
+        route->last_pull_ok = false;
         if (!route->active.load()) continue;
-        const uint16_t count = route->config.channel_count;
-        uint32_t got = 0;
-        {
-            std::lock_guard<std::mutex> lk(route->mutex);
-            got = route->jitter.pull_frames(route->scratch.data(), frames);
-        }
-        if (got == 0) continue;
-        const uint16_t base = route->config.local_start_channel;
-        for (uint32_t f = 0; f < frames; ++f) {
-            for (uint16_t c = 0; c < count; ++c) {
-                rx_block_[static_cast<size_t>(f) * rx_channels + base + c] =
-                    route->scratch[static_cast<size_t>(f) * count + c];
+        std::lock_guard<std::mutex> lk(route->mutex);
+        route->last_pull_ok = route->jitter.pull_frames(route->scratch.data(), frames);
+    }
+
+    for (const auto& patch : rx_patches_) {
+        if (patch.local_rx_channel >= rx_channels) continue;
+        RxRouteState* src_route = nullptr;
+        for (auto* r : rx_routes_) {
+            if (r->config.multicast_ip == patch.multicast_ip &&
+                r->config.rtp_port == patch.rtp_port) {
+                src_route = r;
+                break;
             }
         }
+        if (!src_route || !src_route->last_pull_ok) continue;
+        const uint16_t src_ch_count = src_route->config.channel_count;
+        if (patch.src_channel >= src_ch_count) continue;
+        for (uint32_t f = 0; f < frames; ++f) {
+            rx_block_[static_cast<size_t>(f) * rx_channels + patch.local_rx_channel] =
+                src_route->scratch[static_cast<size_t>(f) * src_ch_count + patch.src_channel];
+        }
     }
+
+    const uint16_t rx_lim = std::min<uint16_t>(rx_channels, 64);
+    for (uint32_t f = 0; f < frames; ++f) {
+        const float* row = &rx_block_[static_cast<size_t>(f) * rx_channels];
+        for (uint16_t c = 0; c < rx_lim; ++c) {
+            if (row[c] > 0.0005f || row[c] < -0.0005f) rx_sig_window_ |= (1ULL << c);
+        }
+    }
+
     shm_.write_rx(rx_block_.data(), frames);
     if (wdm_.is_open()) {
         wdm_.exchange(rx_block_.data(), frames, rx_channels, nullptr, 0, 0, nullptr);

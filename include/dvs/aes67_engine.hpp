@@ -27,6 +27,8 @@ struct EngineStats {
     uint64_t late_ticks = 0;
     uint64_t tx_clips = 0;
     uint64_t rx_clips = 0;
+    uint64_t tx_signal_mask = 0;
+    uint64_t rx_signal_mask = 0;
     PtpStatus ptp;
 };
 
@@ -64,6 +66,13 @@ public:
     // Why discovered streams were not auto-subscribed (empty until --rx-follow sees traffic).
     std::vector<std::string> rx_follow_notes() const;
 
+    // Dante-Controller-style per-channel RX routing matrix (safe to call while running or stopped).
+    bool set_rx_patch(const RxPatchEntry& patch, std::string* error = nullptr);
+    void clear_rx_patch(uint16_t local_rx_channel);
+    void clear_all_rx_patches();
+    bool apply_rx_patch_list(const std::vector<RxPatchEntry>& patches, std::string* error = nullptr);
+    std::vector<RxPatchEntry> rx_patches() const;
+
     void set_test_tone(bool enabled, uint16_t channel = 0);
 
     EngineStats stats() const;
@@ -93,12 +102,15 @@ private:
         uint64_t last_packet_ms = 0;
         std::thread thread;
         std::atomic<bool> active{false};
+        bool last_pull_ok = false;
     };
 
     void io_loop();
     void rx_loop(RxRouteState* route);
     void tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns);
     void rx_tick(uint32_t frames);
+    bool ensure_rx_route_locked(const RxRouteConfig& route, RxRouteState** out_route, std::string* error = nullptr);
+    void prune_unused_rx_routes_locked();
     bool spawn_rx_route(const RxRouteConfig& route, std::string* error = nullptr);
     void follow_discovered_streams();
     Aes67StreamInfo make_stream_info(const TxFlowConfig& flow) const;
@@ -111,6 +123,7 @@ private:
     std::atomic<bool> rx_follow_{false};
     mutable std::mutex routes_mutex_;
 
+    std::vector<RxPatchEntry> rx_patches_;
     mutable std::vector<std::string> follow_notes_;
 
     SapSdpManager sap_;
@@ -135,6 +148,8 @@ private:
     uint32_t tx_rtp_ts_ = 0;
     bool has_tx_rtp_ts_ = false;
     bool tx_shm_primed_ = false;
+    uint64_t tx_sig_window_ = 0;
+    uint64_t rx_sig_window_ = 0;
 };
 
 } // namespace dvs
