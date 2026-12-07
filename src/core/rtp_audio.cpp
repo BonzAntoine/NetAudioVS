@@ -39,14 +39,15 @@ size_t RtpCodec::bytes_per_sample(BitDepth depth) {
     return 3;
 }
 
-std::vector<uint8_t> RtpCodec::pack_packet(const RtpHeader& hdr,
-                                           const float* interleaved_frames,
-                                           uint32_t frames,
-                                           uint16_t channels,
-                                           BitDepth depth) {
+void RtpCodec::pack_packet_into(const RtpHeader& hdr,
+                                const float* interleaved_frames,
+                                uint32_t frames,
+                                uint16_t channels,
+                                BitDepth depth,
+                                std::vector<uint8_t>& pkt) {
     const size_t bps = bytes_per_sample(depth);
     const size_t total_samples = static_cast<size_t>(frames) * channels;
-    std::vector<uint8_t> pkt(kRtpHeaderBytes + total_samples * bps);
+    pkt.resize(kRtpHeaderBytes + total_samples * bps);
 
     pkt[0] = static_cast<uint8_t>((hdr.version & 0x03) << 6) |
              (hdr.padding ? 0x20 : 0x00) |
@@ -89,6 +90,15 @@ std::vector<uint8_t> RtpCodec::pack_packet(const RtpHeader& hdr,
             dst[i * 4 + 3] = static_cast<uint8_t>(s & 0xFF);
         }
     }
+}
+
+std::vector<uint8_t> RtpCodec::pack_packet(const RtpHeader& hdr,
+                                           const float* interleaved_frames,
+                                           uint32_t frames,
+                                           uint16_t channels,
+                                           BitDepth depth) {
+    std::vector<uint8_t> pkt;
+    pack_packet_into(hdr, interleaved_frames, frames, channels, depth, pkt);
     return pkt;
 }
 

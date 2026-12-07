@@ -296,11 +296,13 @@ int cmd_run(int argc, char** argv) {
         }
         printed_notes = std::max(printed_notes, notes.size());
         const auto s = engine.stats();
-        std::printf("tx=%llu pkt  rx=%llu pkt  lost=%llu  shm_under=%llu  ptp=%s off=%lldns\n",
+        std::printf("tx=%llu pkt  rx=%llu pkt  lost=%llu  shm_under=%llu  tx_clip=%llu  rx_clip=%llu  ptp=%s off=%lldns\n",
                     static_cast<unsigned long long>(s.tx_packets),
                     static_cast<unsigned long long>(s.rx_packets),
                     static_cast<unsigned long long>(s.rx_sequence_lost),
                     static_cast<unsigned long long>(s.tx_shm_underruns),
+                    static_cast<unsigned long long>(s.tx_clips),
+                    static_cast<unsigned long long>(s.rx_clips),
                     s.ptp.is_leader ? "LEADER" : (s.ptp.locked ? "LOCKED" : "free"),
                     static_cast<long long>(s.ptp.offset_ns));
         std::fflush(stdout);

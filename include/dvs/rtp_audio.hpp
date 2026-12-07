@@ -24,6 +24,14 @@ public:
 
     static size_t bytes_per_sample(BitDepth depth);
 
+    // Pack interleaved float32 [-1.0, 1.0] frames into an existing buffer (zero-alloc when capacity suffices)
+    static void pack_packet_into(const RtpHeader& hdr,
+                                 const float* interleaved_frames,
+                                 uint32_t frames,
+                                 uint16_t channels,
+                                 BitDepth depth,
+                                 std::vector<uint8_t>& out_packet);
+
     // Pack interleaved float32 [-1.0, 1.0] frames into an RTP L16 or L24 packet
     static std::vector<uint8_t> pack_packet(const RtpHeader& hdr,
                                             const float* interleaved_frames,

@@ -200,8 +200,16 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
             NetSocket::shutdown_networking();
             return false;
         }
+        if (wasapi_.self_input_prevented()) {
+            std::printf("  Note: WASAPI In disabled (matches OpenDVS WDM Line input; avoids RX->TX feedback)\n");
+            std::fflush(stdout);
+        }
         if (wasapi_.feedback_prevented()) {
-            std::printf("  Note: WASAPI Out disabled (matches WASAPI In Loopback; avoids feedback)\n");
+            if (wasapi_.out_is_opendvs()) {
+                std::printf("  Note: WASAPI Out disabled (target is OpenDVS Speakers; avoids RX->TX feedback)\n");
+            } else {
+                std::printf("  Note: WASAPI Out disabled (matches WASAPI In Loopback; avoids feedback)\n");
+            }
             std::fflush(stdout);
         }
         if (wdm_.is_open() && wc.in_loopback && wasapi_.in_is_opendvs()) {
@@ -211,6 +219,8 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
     }
     for (auto& flow : tx_flows_) {
         flow.scratch.assign(static_cast<size_t>(frames) * flow.config.channel_count, 0.0f);
+        flow.packet.reserve(RtpCodec::kRtpHeaderBytes +
+                            static_cast<size_t>(frames) * flow.config.channel_count * 4);
     }
     // Mark running before RX threads start so their loop condition is already true.
     running_.store(true);
@@ -501,6 +511,8 @@ void Aes67Engine::io_loop() {
 void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
     (void)tick;
     const uint16_t tx_channels = config_.tx_channels;
+    uint64_t tick_tx_underruns = 0;
+    uint64_t tick_tx_clips = 0;
 
     if (test_tone_.load()) {
         std::fill(tx_block_.begin(), tx_block_.end(), 0.0f);
@@ -523,7 +535,9 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
                 std::memcpy(tx_block_.data(), src, total * sizeof(float));
             } else {
                 for (size_t i = 0; i < total; ++i) {
-                    tx_block_[i] = std::clamp(tx_block_[i] + src[i], -1.0f, 1.0f);
+                    const float sum = tx_block_[i] + src[i];
+                    if (sum > 1.0f || sum < -1.0f) ++tick_tx_clips;
+                    tx_block_[i] = std::clamp(sum, -1.0f, 1.0f);
                 }
             }
         };
@@ -532,22 +546,35 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
             mix_tx(wdm_tx_block_.data(), wdm_got, got);
         }
         uint32_t wasapi_got = 0;
-        const bool skip_wasapi_dup = wdm_.is_open() && config_.wasapi_in_loopback && wasapi_.in_is_opendvs();
+        const bool skip_wasapi_dup = wasapi_.in_is_opendvs() && (wdm_.is_open() || !config_.wasapi_in_loopback);
         if (wasapi_.has_input() && !skip_wasapi_dup) {
             wasapi_got = wasapi_.read_tx(wasapi_tx_block_.data(), frames);
             mix_tx(wasapi_tx_block_.data(), wasapi_got, std::max(got, wdm_got));
         }
         const uint32_t effective_got = std::max({got, wdm_got, wasapi_got});
         if (effective_got < frames) {
-            std::lock_guard<std::mutex> lk(stats_mutex_);
-            stats_.tx_shm_underruns += frames - effective_got;
+            tick_tx_underruns = frames - effective_got;
+        }
+        if (effective_got > 0) {
+            for (float s : tx_block_) {
+                if (s >= 0.99995f || s <= -0.99995f) ++tick_tx_clips;
+            }
         }
     }
 
-    if (tx_flows_.empty()) return;
+    if (tx_flows_.empty()) {
+        if (tick_tx_underruns > 0 || tick_tx_clips > 0) {
+            std::lock_guard<std::mutex> lk(stats_mutex_);
+            stats_.tx_shm_underruns += tick_tx_underruns;
+            stats_.tx_clips += tick_tx_clips;
+        }
+        return;
+    }
     const uint32_t timestamp = next_tx_timestamp(tx_rtp_ts_, has_tx_rtp_ts_, ptp_ns,
                                                  config_.sample_rate, frames);
 
+    uint64_t tick_tx_packets = 0;
+    uint64_t tick_tx_bytes = 0;
     for (auto& flow : tx_flows_) {
         const uint16_t count = flow.config.channel_count;
         for (uint32_t f = 0; f < frames; ++f) {
@@ -562,17 +589,22 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
         header.timestamp = timestamp;
         header.ssrc = flow.ssrc;
 
-        // ponytail: pack_packet returns a fresh vector per packet (~1 kHz x flows); switch to a
-        // caller-provided buffer if allocation jitter ever shows up in xrun measurements.
-        const auto packet = RtpCodec::pack_packet(header, flow.scratch.data(), frames, count,
-                                                  flow.config.bit_depth);
-        const int sent = tx_socket_.send_to(packet.data(), packet.size(), flow.config.multicast_ip,
-                                            flow.config.rtp_port);
+        RtpCodec::pack_packet_into(header, flow.scratch.data(), frames, count,
+                                   flow.config.bit_depth, flow.packet);
+        const int sent = tx_socket_.send_to(flow.packet.data(), flow.packet.size(),
+                                            flow.config.multicast_ip, flow.config.rtp_port);
         if (sent > 0) {
-            std::lock_guard<std::mutex> lk(stats_mutex_);
-            ++stats_.tx_packets;
-            stats_.tx_bytes += static_cast<uint64_t>(sent);
+            ++tick_tx_packets;
+            tick_tx_bytes += static_cast<uint64_t>(sent);
         }
+    }
+
+    if (tick_tx_packets > 0 || tick_tx_underruns > 0 || tick_tx_clips > 0) {
+        std::lock_guard<std::mutex> lk(stats_mutex_);
+        stats_.tx_packets += tick_tx_packets;
+        stats_.tx_bytes += tick_tx_bytes;
+        stats_.tx_shm_underruns += tick_tx_underruns;
+        stats_.tx_clips += tick_tx_clips;
     }
 }
 
@@ -611,6 +643,7 @@ void Aes67Engine::rx_tick(uint32_t frames) {
 void Aes67Engine::rx_loop(RxRouteState* route) {
     std::vector<uint8_t> buffer(2048);
     std::vector<float> decoded;
+    decoded.reserve(static_cast<size_t>(kMaxChannelsPerAes67Flow) * 256);
     const uint16_t count = route->config.channel_count;
 
     while (running_.load() && route->active.load()) {
@@ -634,6 +667,11 @@ void Aes67Engine::rx_loop(RxRouteState* route) {
         }
         if (is_local_tx) continue;
 
+        uint64_t rx_clip_samples = 0;
+        for (float s : decoded) {
+            if (s >= 0.99995f || s <= -0.99995f) ++rx_clip_samples;
+        }
+
         uint64_t lost = 0;
         const uint64_t now_ms = steady_clock_ms();
         {
@@ -655,6 +693,7 @@ void Aes67Engine::rx_loop(RxRouteState* route) {
         std::lock_guard<std::mutex> lk(stats_mutex_);
         ++stats_.rx_packets;
         stats_.rx_sequence_lost += lost;
+        stats_.rx_clips += rx_clip_samples;
     }
 }
 

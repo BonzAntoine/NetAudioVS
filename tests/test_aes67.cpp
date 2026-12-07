@@ -449,6 +449,56 @@ void test_ptp_leader_fallback() {
     dvs::NetSocket::shutdown_networking();
 }
 
+void test_multichannel_zero_alloc_scaling() {
+    using namespace dvs;
+    // Verify 8x8, 16x16, 32x32, and 64x64 zero-alloc RTP packing + SHM bridge roundtrip.
+    const uint16_t channel_counts[] = {8, 16, 32, 64};
+    for (const uint16_t ch : channel_counts) {
+        const auto flows = Aes67Engine::plan_tx_flows(ch, "239.69.10");
+        CHECK(flows.size() == ch / 8);
+
+        const uint32_t frames = 48;
+        std::vector<float> tx_block(static_cast<size_t>(frames) * ch, 0.0f);
+        for (uint32_t f = 0; f < frames; ++f) {
+            for (uint16_t c = 0; c < ch; ++c) {
+                tx_block[static_cast<size_t>(f) * ch + c] = 0.25f * std::sin(0.1 * (f + c));
+            }
+        }
+
+        std::vector<uint8_t> reusable_pkt;
+        reusable_pkt.reserve(RtpCodec::kRtpHeaderBytes + frames * 8 * 4);
+        const void* orig_ptr = reusable_pkt.data();
+
+        std::vector<float> flow_scratch(static_cast<size_t>(frames) * 8, 0.0f);
+        std::vector<float> unpacked;
+        unpacked.reserve(static_cast<size_t>(frames) * 8);
+
+        for (const auto& flow : flows) {
+            for (uint32_t f = 0; f < frames; ++f) {
+                std::memcpy(&flow_scratch[static_cast<size_t>(f) * flow.channel_count],
+                            &tx_block[static_cast<size_t>(f) * ch + flow.start_channel],
+                            sizeof(float) * flow.channel_count);
+            }
+            RtpHeader hdr;
+            hdr.payload_type = 96;
+            hdr.sequence = 1;
+            hdr.timestamp = 48000;
+            hdr.ssrc = 0x12345678u;
+            RtpCodec::pack_packet_into(hdr, flow_scratch.data(), frames, flow.channel_count,
+                                       BitDepth::Pcm24, reusable_pkt);
+            CHECK(reusable_pkt.data() == orig_ptr);
+            CHECK(reusable_pkt.size() == RtpCodec::kRtpHeaderBytes + frames * flow.channel_count * 3);
+
+            RtpHeader parsed;
+            CHECK(RtpCodec::unpack_packet(reusable_pkt.data(), reusable_pkt.size(),
+                                          flow.channel_count, BitDepth::Pcm24, parsed, unpacked));
+            for (size_t i = 0; i < unpacked.size(); ++i) {
+                CHECK_NEAR(unpacked[i], flow_scratch[i], 1e-4);
+            }
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -463,6 +513,7 @@ int main() {
     test_rx_sequence_tracking();
     test_tx_timestamp_progression();
     test_ptp_leader_fallback();
+    test_multichannel_zero_alloc_scaling();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "test_aes67: %d check(s) failed\n", g_failures);

@@ -25,6 +25,8 @@ struct EngineStats {
     uint64_t tx_shm_underruns = 0;
     uint64_t rx_shm_overruns = 0;
     uint64_t late_ticks = 0;
+    uint64_t tx_clips = 0;
+    uint64_t rx_clips = 0;
     PtpStatus ptp;
 };
 
@@ -72,7 +74,8 @@ private:
     struct TxFlowState {
         TxFlowConfig config;
         Aes67StreamInfo info;
-        std::vector<float> scratch; // reused per-tick interleave buffer (no alloc in the IO loop)
+        std::vector<float> scratch;    // reused per-tick interleave buffer (no alloc in the IO loop)
+        std::vector<uint8_t> packet;   // reused per-tick encoded RTP packet buffer
         uint16_t sequence = 0;
         uint32_t ssrc = 0;
     };

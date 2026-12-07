@@ -50,7 +50,9 @@ public:
     bool has_input() const;
     bool has_output() const;
     bool in_is_opendvs() const;
+    bool out_is_opendvs() const;
     bool feedback_prevented() const;
+    bool self_input_prevented() const;
     std::string resolved_in_id() const;
     std::string resolved_out_id() const;
 

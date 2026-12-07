@@ -43,7 +43,28 @@ int main() {
     assert(!bridge.has_input());
     assert(!bridge.has_output());
 
-    // 4. Safe no-op calls when stopped / inactive.
+    // 4. Starting with OpenDVS WDM endpoint must suppress RX->TX feedback loops automatically.
+    const bool has_opendvs_out = [&]() {
+        for (const auto& d : devices) {
+            if (!d.is_capture && d.name.find("OpenDVS") != std::string::npos) return true;
+        }
+        return false;
+    }();
+    if (has_opendvs_out) {
+        dvs::WasapiBridge guard_bridge;
+        dvs::WasapiConfig guard_cfg;
+        guard_cfg.out_device = "OpenDVS";
+        guard_cfg.sample_rate = 48000;
+        guard_cfg.tx_channels = 8;
+        guard_cfg.rx_channels = 8;
+        assert(guard_bridge.start(guard_cfg, &err));
+        assert(guard_bridge.out_is_opendvs());
+        assert(guard_bridge.feedback_prevented());
+        assert(!guard_bridge.has_output());
+        guard_bridge.stop();
+    }
+
+    // 5. Safe no-op calls when stopped / inactive.
     float buf[64]{};
     assert(bridge.read_tx(buf, 16) == 0);
     bridge.write_rx(buf, 16);
