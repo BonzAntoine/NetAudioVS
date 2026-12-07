@@ -100,6 +100,8 @@ struct TxColItem {
     uint16_t ch = 0;
     uint32_t sample_rate = 48000;
     uint16_t bit_depth = 24;
+    int x = 0;
+    int w = 30;
     bool is_phantom = false;
 };
 
@@ -112,6 +114,8 @@ struct TxGroupSpan {
     uint16_t bit_depth = 24;
     int start_col = 0;
     int col_count = 0;
+    int x = 0;
+    int w = 240;
     bool is_phantom = false;
 };
 
@@ -290,8 +294,11 @@ void rebuild_matrix_columns() {
     mtxCols.clear();
     mtxGroups.clear();
 
+    int curX = 0;
     auto append_group = [&](const std::string& title, const std::string& mcast, uint16_t port,
                             uint16_t chs, uint32_t rate, uint16_t depth, bool phantom) {
+        const int count = std::max<int>(1, chs);
+        const int colW = std::max(30, (216 + count - 1) / count);
         TxGroupSpan g;
         g.title = title;
         g.mcast_ip = mcast;
@@ -300,7 +307,9 @@ void rebuild_matrix_columns() {
         g.sample_rate = rate;
         g.bit_depth = depth;
         g.start_col = static_cast<int>(mtxCols.size());
-        g.col_count = static_cast<int>(chs);
+        g.col_count = count;
+        g.x = curX;
+        g.w = count * colW;
         g.is_phantom = phantom;
         for (uint16_t c = 0; c < chs; ++c) {
             TxColItem item;
@@ -312,9 +321,12 @@ void rebuild_matrix_columns() {
             item.ch = c;
             item.sample_rate = rate;
             item.bit_depth = depth;
+            item.x = curX + static_cast<int>(c) * colW;
+            item.w = colW;
             item.is_phantom = phantom;
             mtxCols.push_back(std::move(item));
         }
+        curX += g.w;
         mtxGroups.push_back(std::move(g));
     };
 
@@ -1235,10 +1247,22 @@ void paint_chrome(HWND hwnd) {
 }
 
 constexpr int kMtxToolH = 48;
-constexpr int kMtxLeftW = 216;
-constexpr int kMtxTopH = 62;
+constexpr int kMtxBotH = 26;
+constexpr int kMtxLeftW = 228;
+constexpr int kMtxTopH = 68;
 constexpr int kMtxCellW = 30;
 constexpr int kMtxCellH = 26;
+
+int matrix_content_width() {
+    return mtxCols.empty() ? 0 : (mtxCols.back().x + mtxCols.back().w);
+}
+
+int matrix_hit_col(int gridRelX) {
+    for (size_t c = 0; c < mtxCols.size(); ++c) {
+        if (gridRelX >= mtxCols[c].x && gridRelX < mtxCols[c].x + mtxCols[c].w) return static_cast<int>(c);
+    }
+    return -1;
+}
 
 const MatrixPatch* find_rx_patch(uint16_t rxCh) {
     for (const auto& p : savedPatches) {
@@ -1259,8 +1283,8 @@ void sync_matrix_scrollbars() {
     RECT cl{};
     GetClientRect(matrixWin, &cl);
     const int vw = std::max(1, static_cast<int>(cl.right - cl.left) - kMtxLeftW);
-    const int vh = std::max(1, static_cast<int>(cl.bottom - cl.top) - kMtxToolH - kMtxTopH);
-    const int contentW = std::max(vw, static_cast<int>(mtxCols.size()) * kMtxCellW);
+    const int vh = std::max(1, static_cast<int>(cl.bottom - cl.top) - kMtxToolH - kMtxTopH - kMtxBotH);
+    const int contentW = std::max(vw, matrix_content_width());
     const int contentH = std::max(vh, matrix_rx_count() * kMtxCellH);
     mtxScrollX = std::clamp(mtxScrollX, 0, std::max(0, contentW - vw));
     mtxScrollY = std::clamp(mtxScrollY, 0, std::max(0, contentH - vh));
@@ -1385,23 +1409,25 @@ void paint_matrix(HWND hwnd) {
     HGDIOBJ oldF = SelectObject(mem, fBold);
     SetTextColor(mem, kColText);
     const int rxCount = matrix_rx_count();
-    std::wstring summary = L"TX \u00D7 RX Routing Matrix   \u00B7   " +
-        std::to_wstring(mtxGroups.size()) + L" flow(s) (" + std::to_wstring(mtxCols.size()) +
-        L" TX ch)   \u00B7   " + std::to_wstring(rxCount) + L" RX ch   \u00B7   " +
+    std::wstring summary = L"Matrix  \u00B7  " +
+        std::to_wstring(mtxGroups.size()) + (mtxGroups.size() == 1 ? L" flow (" : L" flows (") +
+        std::to_wstring(mtxCols.size()) + L" TX)  \u00B7  " +
+        std::to_wstring(rxCount) + L" RX  \u00B7  " +
         std::to_wstring(savedPatches.size()) + L" patched";
-    RECT sumRc{16, 8, std::max(200, w - 348), 40};
+    RECT sumRc{16, 8, std::max(200, w - 336), 40};
     DrawTextW(mem, summary.c_str(), -1, &sumRc,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
     const int gridX0 = kMtxLeftW;
     const int gridY0 = kMtxToolH + kMtxTopH;
+    const int gridY1 = std::max(gridY0, h - kMtxBotH);
 
     // 1. Grid Cells
     SaveDC(mem);
-    IntersectClipRect(mem, gridX0, gridY0, w, h);
+    IntersectClipRect(mem, gridX0, gridY0, w, gridY1);
     for (int r = 0; r < rxCount; ++r) {
         const int y = gridY0 + r * kMtxCellH - mtxScrollY;
-        if (y + kMtxCellH <= gridY0 || y >= h) continue;
+        if (y + kMtxCellH <= gridY0 || y >= gridY1) continue;
         const bool rowHover = (r == mtxHoverRow);
         const MatrixPatch* activePatch = find_rx_patch(static_cast<uint16_t>(r));
 
@@ -1412,41 +1438,41 @@ void paint_matrix(HWND hwnd) {
         DeleteObject(rbr);
 
         for (size_t c = 0; c < mtxCols.size(); ++c) {
-            const int x = gridX0 + static_cast<int>(c) * kMtxCellW - mtxScrollX;
-            if (x + kMtxCellW <= gridX0 || x >= w) continue;
+            const auto& col = mtxCols[c];
+            const int x = gridX0 + col.x - mtxScrollX;
+            if (x + col.w <= gridX0 || x >= w) continue;
             if (static_cast<int>(c) == mtxHoverCol && !rowHover) {
-                RECT cr{x, y, x + kMtxCellW, y + kMtxCellH};
+                RECT cr{x, y, x + col.w, y + kMtxCellH};
                 HBRUSH cbr = CreateSolidBrush(RGB(36, 41, 50));
                 FillRect(mem, &cr, cbr);
                 DeleteObject(cbr);
             }
-            const auto& col = mtxCols[c];
             if (activePatch && activePatch->mcast_ip == col.mcast_ip &&
                 activePatch->port == col.port && activePatch->src_ch == col.ch) {
                 const bool online = stream_is_online(col.mcast_ip, col.port);
-                draw_check_circle(mem, x + kMtxCellW / 2, y + kMtxCellH / 2,
+                draw_check_circle(mem, x + col.w / 2, y + kMtxCellH / 2,
                                   online ? RGB(46, 194, 88) : kColOrange);
             }
             SelectObject(mem, linePen);
-            MoveToEx(mem, x + kMtxCellW - 1, y, nullptr);
-            LineTo(mem, x + kMtxCellW - 1, y + kMtxCellH);
+            MoveToEx(mem, x + col.w - 1, y, nullptr);
+            LineTo(mem, x + col.w - 1, y + kMtxCellH);
         }
         SelectObject(mem, ((r + 1) % 8 == 0) ? groupPen : linePen);
         MoveToEx(mem, gridX0, y + kMtxCellH - 1, nullptr);
         LineTo(mem, w, y + kMtxCellH - 1);
     }
     for (const auto& g : mtxGroups) {
-        const int gxEnd = gridX0 + (g.start_col + g.col_count) * kMtxCellW - mtxScrollX - 1;
+        const int gxEnd = gridX0 + g.x + g.w - mtxScrollX - 1;
         if (gxEnd >= gridX0 && gxEnd < w) {
             SelectObject(mem, groupPen);
             MoveToEx(mem, gxEnd, gridY0, nullptr);
-            LineTo(mem, gxEnd, h);
+            LineTo(mem, gxEnd, gridY1);
         }
     }
     if (mtxCols.empty()) {
         SelectObject(mem, fBody);
         SetTextColor(mem, kColMuted);
-        RECT emptyRc{gridX0 + 24, gridY0 + 24, w - 24, gridY0 + 90};
+        RECT emptyRc{gridX0 + 24, gridY0 + 24, w - 24, std::max(gridY0 + 24, gridY1 - 12)};
         DrawTextW(mem,
                   isRunning
                       ? L"Listening for AES67 transmitters via SAP (239.255.255.255:9875)... Start OpenDVS on another Mac/PC or enable AES67 on Dante."
@@ -1461,23 +1487,23 @@ void paint_matrix(HWND hwnd) {
     RECT hdrBand{gridX0, kMtxToolH, w, gridY0};
     FillRect(mem, &hdrBand, brPanel);
     for (const auto& g : mtxGroups) {
-        const int gx = gridX0 + g.start_col * kMtxCellW - mtxScrollX;
-        const int gw = g.col_count * kMtxCellW;
+        const int gx = gridX0 + g.x - mtxScrollX;
+        const int gw = g.w;
         if (gx + gw <= gridX0 || gx >= w) continue;
 
-        RECT grpRc{gx, kMtxToolH, gx + gw - 1, kMtxToolH + 34};
+        RECT grpRc{gx, kMtxToolH, gx + gw - 1, kMtxToolH + 40};
         HBRUSH gbr = CreateSolidBrush(g.is_phantom ? RGB(48, 40, 28) : kColRaised);
         FillRect(mem, &grpRc, gbr);
         DeleteObject(gbr);
 
         SelectObject(mem, fCaption);
         SetTextColor(mem, g.is_phantom ? kColOrange : kColAccent);
-        RECT gTxt{gx + 6, kMtxToolH + 2, gx + gw - (gw >= 88 ? 42 : 4), kMtxToolH + 32};
+        RECT gTxt{gx + 8, kMtxToolH + 4, gx + gw - (gw >= 88 ? 44 : 6), kMtxToolH + 38};
         DrawTextW(mem, widen(g.title).c_str(), -1, &gTxt,
-                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                  DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
 
         if (gw >= 88 && !g.is_phantom) {
-            RECT pill{gx + gw - 38, kMtxToolH + 7, gx + gw - 6, kMtxToolH + 27};
+            RECT pill{gx + gw - 38, kMtxToolH + 10, gx + gw - 6, kMtxToolH + 30};
             draw_round_rect(mem, pill, 5, kColInput, kColBorder);
             SetTextColor(mem, kColText);
             DrawTextW(mem, L"1:1", -1, &pill, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -1488,12 +1514,13 @@ void paint_matrix(HWND hwnd) {
         LineTo(mem, gx + gw - 1, gridY0);
     }
     SelectObject(mem, linePen);
-    MoveToEx(mem, gridX0, kMtxToolH + 34, nullptr);
-    LineTo(mem, w, kMtxToolH + 34);
+    MoveToEx(mem, gridX0, kMtxToolH + 40, nullptr);
+    LineTo(mem, w, kMtxToolH + 40);
     for (size_t c = 0; c < mtxCols.size(); ++c) {
-        const int x = gridX0 + static_cast<int>(c) * kMtxCellW - mtxScrollX;
-        if (x + kMtxCellW <= gridX0 || x >= w) continue;
-        RECT chRc{x, kMtxToolH + 35, x + kMtxCellW - 1, gridY0 - 1};
+        const auto& col = mtxCols[c];
+        const int x = gridX0 + col.x - mtxScrollX;
+        if (x + col.w <= gridX0 || x >= w) continue;
+        RECT chRc{x, kMtxToolH + 41, x + col.w - 1, gridY0 - 1};
         if (static_cast<int>(c) == mtxHoverCol) {
             HBRUSH hbr = CreateSolidBrush(RGB(44, 56, 70));
             FillRect(mem, &chRc, hbr);
@@ -1501,11 +1528,11 @@ void paint_matrix(HWND hwnd) {
         }
         SelectObject(mem, fMono);
         SetTextColor(mem, static_cast<int>(c) == mtxHoverCol ? kColText : kColMuted);
-        std::wstring num = std::to_wstring(mtxCols[c].ch + 1);
+        std::wstring num = std::to_wstring(col.ch + 1);
         DrawTextW(mem, num.c_str(), -1, &chRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         SelectObject(mem, linePen);
-        MoveToEx(mem, x + kMtxCellW - 1, kMtxToolH + 35, nullptr);
-        LineTo(mem, x + kMtxCellW - 1, gridY0);
+        MoveToEx(mem, x + col.w - 1, kMtxToolH + 41, nullptr);
+        LineTo(mem, x + col.w - 1, gridY0);
     }
     SelectObject(mem, groupPen);
     MoveToEx(mem, gridX0, gridY0 - 1, nullptr);
@@ -1514,12 +1541,12 @@ void paint_matrix(HWND hwnd) {
 
     // 3. Sticky Left Row Headers (Local Receivers RX)
     SaveDC(mem);
-    IntersectClipRect(mem, 0, gridY0, gridX0, h);
-    RECT leftBand{0, gridY0, gridX0, h};
+    IntersectClipRect(mem, 0, gridY0, gridX0, gridY1);
+    RECT leftBand{0, gridY0, gridX0, gridY1};
     FillRect(mem, &leftBand, brPanel);
     for (int r = 0; r < rxCount; ++r) {
         const int y = gridY0 + r * kMtxCellH - mtxScrollY;
-        if (y + kMtxCellH <= gridY0 || y >= h) continue;
+        if (y + kMtxCellH <= gridY0 || y >= gridY1) continue;
         if (r == mtxHoverRow) {
             RECT rrc{0, y, gridX0 - 1, y + kMtxCellH};
             HBRUSH hbr = CreateSolidBrush(RGB(44, 52, 64));
@@ -1562,19 +1589,41 @@ void paint_matrix(HWND hwnd) {
     }
     SelectObject(mem, groupPen);
     MoveToEx(mem, gridX0 - 1, gridY0, nullptr);
-    LineTo(mem, gridX0 - 1, h);
+    LineTo(mem, gridX0 - 1, gridY1);
     RestoreDC(mem, -1);
 
-    // 4. Top-Left Corner Box
+    // 4. Bottom Status / Hover Detail Bar
+    RECT bot{0, gridY1, w, h};
+    FillRect(mem, &bot, brPanel);
+    SelectObject(mem, linePen);
+    MoveToEx(mem, 0, gridY1, nullptr);
+    LineTo(mem, w, gridY1);
+    std::wstring infoTxt = L"Hover a cell to inspect stream details · Click to patch / unpatch · Shift+Wheel to scroll horizontally";
+    if (mtxHoverCol >= 0 && mtxHoverCol < static_cast<int>(mtxCols.size())) {
+        const auto& hc = mtxCols[static_cast<size_t>(mtxHoverCol)];
+        infoTxt = widen(hc.group_title) + L"  ·  TX Ch " + std::to_wstring(hc.ch + 1) +
+            L" (" + widen(hc.mcast_ip) + L":" + std::to_wstring(hc.port) + L")";
+        if (mtxHoverRow >= 0 && mtxHoverRow < rxCount) {
+            const MatrixPatch* cur = find_rx_patch(static_cast<uint16_t>(mtxHoverRow));
+            const bool isPatched = cur && cur->mcast_ip == hc.mcast_ip && cur->port == hc.port && cur->src_ch == hc.ch;
+            infoTxt += L"  ->  RX " + std::to_wstring(mtxHoverRow + 1) + (isPatched ? L"  [CONNECTED]" : L"  [Click to connect]");
+        }
+    }
+    SelectObject(mem, fCaption);
+    SetTextColor(mem, kColMuted);
+    RECT botRc{12, gridY1 + 2, w - 12, h - 2};
+    DrawTextW(mem, infoTxt.c_str(), -1, &botRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+    // 5. Top-Left Corner Box
     RECT corner{0, kMtxToolH, gridX0, gridY0};
     FillRect(mem, &corner, brRaised);
     SelectObject(mem, fSection);
     SetTextColor(mem, kColAccent);
-    RECT c1{12, kMtxToolH + 8, gridX0 - 8, kMtxToolH + 26};
+    RECT c1{12, kMtxToolH + 10, gridX0 - 8, kMtxToolH + 28};
     DrawTextW(mem, L"LOCAL RX  \\  REMOTE TX", -1, &c1, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(mem, fCaption);
     SetTextColor(mem, kColText);
-    RECT c2{12, kMtxToolH + 28, gridX0 - 8, gridY0 - 6};
+    RECT c2{12, kMtxToolH + 32, gridX0 - 8, gridY0 - 6};
     DrawTextW(mem, value(nameEdit).c_str(), -1, &c2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(mem, groupPen);
     MoveToEx(mem, gridX0 - 1, kMtxToolH, nullptr);
@@ -1699,14 +1748,17 @@ LRESULT CALLBACK matrix_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_MOUSEMOVE: {
+        RECT cl{}; GetClientRect(hwnd, &cl);
+        const int gridY1 = std::max(kMtxToolH + kMtxTopH, static_cast<int>(cl.bottom) - kMtxBotH);
         const int mx = static_cast<int>(static_cast<short>(LOWORD(lp)));
         const int my = static_cast<int>(static_cast<short>(HIWORD(lp)));
         int newC = -1, newR = -1;
-        if (mx >= kMtxLeftW && my >= kMtxToolH + kMtxTopH) {
-            const int c = (mx - kMtxLeftW + mtxScrollX) / kMtxCellW;
+        if (mx >= kMtxLeftW && my >= kMtxToolH + kMtxTopH && my < gridY1) {
+            newC = matrix_hit_col(mx - kMtxLeftW + mtxScrollX);
             const int r = (my - (kMtxToolH + kMtxTopH) + mtxScrollY) / kMtxCellH;
-            if (c >= 0 && c < static_cast<int>(mtxCols.size())) newC = c;
             if (r >= 0 && r < matrix_rx_count()) newR = r;
+        } else if (mx >= kMtxLeftW && my >= kMtxToolH + 40 && my < kMtxToolH + kMtxTopH) {
+            newC = matrix_hit_col(mx - kMtxLeftW + mtxScrollX);
         }
         if (newC != mtxHoverCol || newR != mtxHoverRow) {
             mtxHoverCol = newC;
@@ -1725,15 +1777,17 @@ LRESULT CALLBACK matrix_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_LBUTTONDOWN: {
+        RECT cl{}; GetClientRect(hwnd, &cl);
+        const int gridY1 = std::max(kMtxToolH + kMtxTopH, static_cast<int>(cl.bottom) - kMtxBotH);
         const int mx = static_cast<int>(static_cast<short>(LOWORD(lp)));
         const int my = static_cast<int>(static_cast<short>(HIWORD(lp)));
         // Check click on a group banner [1:1] button
-        if (mx >= kMtxLeftW && my >= kMtxToolH && my < kMtxToolH + 34) {
-            const int col = (mx - kMtxLeftW + mtxScrollX) / kMtxCellW;
+        if (mx >= kMtxLeftW && my >= kMtxToolH && my < kMtxToolH + 40) {
+            const int rx = mx - kMtxLeftW + mtxScrollX;
             for (const auto& g : mtxGroups) {
-                if (col >= g.start_col && col < g.start_col + g.col_count && !g.is_phantom) {
-                    const int gx = kMtxLeftW + g.start_col * kMtxCellW - mtxScrollX;
-                    const int gw = g.col_count * kMtxCellW;
+                if (rx >= g.x && rx < g.x + g.w && !g.is_phantom) {
+                    const int gx = kMtxLeftW + g.x - mtxScrollX;
+                    const int gw = g.w;
                     if (gw >= 88 && mx >= gx + gw - 40 && mx <= gx + gw - 4) {
                         patch_group_1to1(g, 0);
                         rebuild_matrix_columns();
@@ -1745,8 +1799,8 @@ LRESULT CALLBACK matrix_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         // Check click on TX x RX grid cell
-        if (mx >= kMtxLeftW && my >= kMtxToolH + kMtxTopH) {
-            const int c = (mx - kMtxLeftW + mtxScrollX) / kMtxCellW;
+        if (mx >= kMtxLeftW && my >= kMtxToolH + kMtxTopH && my < gridY1) {
+            const int c = matrix_hit_col(mx - kMtxLeftW + mtxScrollX);
             const int r = (my - (kMtxToolH + kMtxTopH) + mtxScrollY) / kMtxCellH;
             if (c >= 0 && c < static_cast<int>(mtxCols.size()) && r >= 0 && r < matrix_rx_count()) {
                 const auto& col = mtxCols[static_cast<size_t>(c)];

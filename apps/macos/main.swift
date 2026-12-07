@@ -113,7 +113,7 @@ final class Daemon: ObservableObject {
     let binary: String
     static let appVersion: String =
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.0"
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.1"
 
     init() {
         binary = Daemon.locateBinary()
@@ -722,9 +722,12 @@ struct RoutingMatrixView: View {
     private let canvas = Color(red: 0.10, green: 0.11, blue: 0.12)
     private let accent = Color(red: 0.18, green: 0.55, blue: 0.82)
     private let border = Color.white.opacity(0.08)
-    private let leftW: CGFloat = 216
-    private let cellW: CGFloat = 30
+    private let leftW: CGFloat = 228
     private let cellH: CGFloat = 26
+
+    private func colWidth(for count: Int) -> CGFloat {
+        max(30, ceil(216.0 / CGFloat(max(count, 1))))
+    }
 
     var body: some View {
         let groups = daemon.matrixGroups()
@@ -733,8 +736,9 @@ struct RoutingMatrixView: View {
 
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Text("TX \u{00D7} RX Routing Matrix  \u{00B7}  \(groups.count) flow(s) (\(cols.count) TX ch)  \u{00B7}  \(rxCount) RX ch  \u{00B7}  \(daemon.rxPatches.count) patched")
+                Text("Matrix  \u{00B7}  \(groups.count) \(groups.count == 1 ? "flow" : "flows") (\(cols.count) TX)  \u{00B7}  \(rxCount) RX  \u{00B7}  \(daemon.rxPatches.count) patched")
                     .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
                 Spacer()
                 Toggle("Auto-follow", isOn: $daemon.rxFollow).toggleStyle(.switch)
                 Button("1:1 All") { daemon.patchAll1to1() }.buttonStyle(.borderedProminent).tint(accent)
@@ -758,17 +762,19 @@ struct RoutingMatrixView: View {
                                 .lineLimit(1)
                         }
                         .padding(.horizontal, 10)
-                        .frame(width: leftW, height: 60, alignment: .leading)
+                        .frame(width: leftW, height: 66, alignment: .leading)
                         .background(raised)
                         .overlay(Rectangle().stroke(border, lineWidth: 1))
 
                         ForEach(groups) { grp in
+                            let cw = colWidth(for: grp.cols.count)
                             VStack(spacing: 0) {
                                 HStack(spacing: 4) {
                                     Text(grp.title)
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundColor(grp.isPhantom ? .orange : accent)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     Spacer(minLength: 2)
                                     if !grp.isPhantom && grp.cols.count >= 2 {
                                         Button("1:1") { daemon.patchGroup1to1(grp) }
@@ -777,8 +783,8 @@ struct RoutingMatrixView: View {
                                             .controlSize(.mini)
                                     }
                                 }
-                                .padding(.horizontal, 6)
-                                .frame(width: cellW * CGFloat(grp.cols.count), height: 34)
+                                .padding(.horizontal, 8)
+                                .frame(width: cw * CGFloat(grp.cols.count), height: 40)
                                 .background(grp.isPhantom ? Color.orange.opacity(0.12) : raised)
 
                                 HStack(spacing: 0) {
@@ -786,7 +792,7 @@ struct RoutingMatrixView: View {
                                         Text("\(col.ch + 1)")
                                             .font(.system(size: 10, design: .monospaced))
                                             .foregroundColor(hoverCol == col.id ? .white : .secondary)
-                                            .frame(width: cellW, height: 26)
+                                            .frame(width: cw, height: 26)
                                             .background(hoverCol == col.id ? Color.white.opacity(0.08) : panel)
                                             .overlay(Rectangle().stroke(border, lineWidth: 0.5))
                                     }
@@ -831,32 +837,35 @@ struct RoutingMatrixView: View {
                             .background(hoverRow == row ? Color.white.opacity(0.07) : panel)
                             .overlay(Rectangle().stroke(border, lineWidth: 0.5))
 
-                            ForEach(cols) { col in
-                                let checked = activePatch?.multicastIp == col.multicastIp &&
-                                    activePatch?.rtpPort == col.rtpPort &&
-                                    activePatch?.srcCh == col.ch
-                                let online = daemon.isStreamOnline(mcast: col.multicastIp, port: col.rtpPort)
-                                let hi = (hoverRow == row || hoverCol == col.id)
-                                ZStack {
-                                    Rectangle()
-                                        .fill(hi ? Color.white.opacity(0.06) : (row % 2 == 0 ? canvas : Color.white.opacity(0.02)))
-                                    if checked {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 15))
-                                            .foregroundColor(online ? .green : .orange)
+                            ForEach(groups) { grp in
+                                let cw = colWidth(for: grp.cols.count)
+                                ForEach(grp.cols) { col in
+                                    let checked = activePatch?.multicastIp == col.multicastIp &&
+                                        activePatch?.rtpPort == col.rtpPort &&
+                                        activePatch?.srcCh == col.ch
+                                    let online = daemon.isStreamOnline(mcast: col.multicastIp, port: col.rtpPort)
+                                    let hi = (hoverRow == row || hoverCol == col.id)
+                                    ZStack {
+                                        Rectangle()
+                                            .fill(hi ? Color.white.opacity(0.06) : (row % 2 == 0 ? canvas : Color.white.opacity(0.02)))
+                                        if checked {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.system(size: 15))
+                                                .foregroundColor(online ? .green : .orange)
+                                        }
                                     }
-                                }
-                                .frame(width: cellW, height: cellH)
-                                .overlay(Rectangle().stroke(border, lineWidth: 0.5))
-                                .contentShape(Rectangle())
-                                .onHover { inside in
-                                    if inside { hoverCol = col.id; hoverRow = row }
-                                }
-                                .onTapGesture {
-                                    if checked {
-                                        daemon.clearPatch(localRxCh: row)
-                                    } else {
-                                        daemon.setPatch(localRxCh: row, col: col)
+                                    .frame(width: cw, height: cellH)
+                                    .overlay(Rectangle().stroke(border, lineWidth: 0.5))
+                                    .contentShape(Rectangle())
+                                    .onHover { inside in
+                                        if inside { hoverCol = col.id; hoverRow = row }
+                                    }
+                                    .onTapGesture {
+                                        if checked {
+                                            daemon.clearPatch(localRxCh: row)
+                                        } else {
+                                            daemon.setPatch(localRxCh: row, col: col)
+                                        }
                                     }
                                 }
                             }
@@ -865,6 +874,24 @@ struct RoutingMatrixView: View {
                 }
             }
             .background(canvas)
+
+            Divider().overlay(border)
+            HStack {
+                if let cid = hoverCol, let hc = cols.first(where: { $0.id == cid }) {
+                    let rowInfo = hoverRow.map { "  ->  RX \($0 + 1)" } ?? ""
+                    Text("\(hc.groupTitle)  \u{00B7}  TX Ch \(hc.ch + 1) (\(hc.multicastIp):\(hc.rtpPort))\(rowInfo)")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                } else {
+                    Text("Hover a cell to inspect stream details  \u{00B7}  Click to patch / unpatch")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 12).padding(.vertical, 5)
+            .background(panel)
         }
         .preferredColorScheme(.dark)
     }

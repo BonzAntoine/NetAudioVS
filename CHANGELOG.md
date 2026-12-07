@@ -2,6 +2,13 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
+## [0.3.1] - 2026-12-08
+
+### Fixed
+- **Routing Matrix Header & Toolbar Readability (`apps/windows/main.cpp`, `apps/macos/main.swift`):**
+  - Enforced a minimum `216 px` width per TX flow group (expanding narrow `1`–`4 ch` flows cleanly while keeping `8+ ch` flows compact at `30 px`/ch), increased the flow banner to `40 px` with 2-line wrap, widened the RX sidebar to `228 px`, shortened the toolbar counter label so it no longer truncates (`...`), and added a bottom hover detail bar displaying full stream/channel/multicast info.
+  - Bumped version metadata to `0.3.1`.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added
