@@ -24,17 +24,25 @@ constexpr AudioObjectID kStreamOutID = 4;
 
 constexpr UInt32 kDefaultChannels = 16;
 constexpr Float64 kSampleRate = 48000.0;
-constexpr UInt32 kZeroTimeStampPeriod = 512;
+constexpr UInt32 kDefaultBufferFrames = 512;
+// coreaudiod caps BufferFrameSizeRange.mMaximum at ~3/8 of ZeroTimeStampPeriod;
+// 16384 frames (~341 ms at 48 kHz) keeps the full [32, 4096] range available.
+constexpr UInt32 kZeroTimeStampPeriod = 16384;
 constexpr UInt32 kMinBufferFrames = 32;
 constexpr UInt32 kMaxBufferFrames = 4096;
+constexpr UInt64 kConfigActionChannels = 1;
 
 struct State {
     dvs::ShmBridge shm;
     AudioServerPlugInHostRef host = nullptr;
+    mach_timebase_info_data_t timebase{1, 1};
     std::atomic<UInt32> ioClients{0};
-    std::atomic<UInt32> bufferFrames{kZeroTimeStampPeriod};
+    std::atomic<UInt32> bufferFrames{kDefaultBufferFrames};
     std::atomic<UInt32> liveInCh{kDefaultChannels};
     std::atomic<UInt32> liveOutCh{kDefaultChannels};
+    std::atomic<UInt32> pendingInCh{kDefaultChannels};
+    std::atomic<UInt32> pendingOutCh{kDefaultChannels};
+    std::atomic<bool> configPending{false};
     std::atomic<UInt32> negotiatedInCh{kDefaultChannels};
     std::atomic<UInt32> negotiatedOutCh{kDefaultChannels};
     std::atomic<bool> rxPrimed{false};
@@ -43,8 +51,8 @@ struct State {
     std::vector<float> rxScratch;
     std::vector<float> txScratch;
     Float64 anchorSample = 0;
-    UInt64 anchorHost = 0;
-    UInt64 seed = 1;
+    std::atomic<UInt64> anchorHost{0};
+    std::atomic<UInt64> seed{1};
 
     ~State() {
         watchRunning.store(false);
@@ -70,35 +78,26 @@ UInt32 input_channels() {
 
 void watcher_loop() {
     dvs::ShmBridge probe;
-    UInt32 lastOut = g.liveOutCh.load(std::memory_order_relaxed);
-    UInt32 lastIn = g.liveInCh.load(std::memory_order_relaxed);
     while (g.watchRunning.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(400));
         if (!g.watchRunning.load()) break;
-        if (g.ioClients.load(std::memory_order_relaxed) != 0) continue;
+        if (g.configPending.load(std::memory_order_relaxed)) continue;
 
         if (!probe.attach()) continue;
         const UInt32 curOut = probe.tx_channels() ? probe.tx_channels() : kDefaultChannels;
         const UInt32 curIn = probe.rx_channels() ? probe.rx_channels() : kDefaultChannels;
         probe.detach();
 
-        if (curOut != lastOut || curIn != lastIn) {
-            lastOut = curOut;
-            lastIn = curIn;
-            g.liveOutCh.store(curOut, std::memory_order_relaxed);
-            g.liveInCh.store(curIn, std::memory_order_relaxed);
-            if (g.host != nullptr && *g.host != nullptr && (*g.host)->PropertiesChanged != nullptr) {
-                const AudioObjectPropertyAddress devAddrs[2] = {
-                    {kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain},
-                    {kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain},
-                };
-                (*g.host)->PropertiesChanged(g.host, kDeviceID, 2, devAddrs);
-                const AudioObjectPropertyAddress strAddrs[2] = {
-                    {kAudioStreamPropertyVirtualFormat, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain},
-                    {kAudioStreamPropertyPhysicalFormat, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain},
-                };
-                (*g.host)->PropertiesChanged(g.host, kStreamInID, 2, strAddrs);
-                (*g.host)->PropertiesChanged(g.host, kStreamOutID, 2, strAddrs);
+        const UInt32 lastOut = g.liveOutCh.load(std::memory_order_relaxed);
+        const UInt32 lastIn = g.liveInCh.load(std::memory_order_relaxed);
+        if (curOut == lastOut && curIn == lastIn) continue;
+
+        if (g.host != nullptr && g.host->RequestDeviceConfigurationChange != nullptr) {
+            g.pendingOutCh.store(curOut, std::memory_order_relaxed);
+            g.pendingInCh.store(curIn, std::memory_order_relaxed);
+            g.configPending.store(true, std::memory_order_release);
+            if (g.host->RequestDeviceConfigurationChange(g.host, kDeviceID, kConfigActionChannels, nullptr) != noErr) {
+                g.configPending.store(false, std::memory_order_release);
             }
         }
     }
@@ -120,9 +119,26 @@ void fill_asbd(AudioStreamBasicDescription& asbd, UInt32 channels) {
     asbd.mBitsPerChannel = 32;
 }
 
-void fill_layout(AudioChannelLayout& layout, UInt32 channels) {
+struct ChannelLayoutStorage {
+    AudioChannelLayoutTag mChannelLayoutTag;
+    UInt32 mChannelBitmap;
+    UInt32 mNumberChannelDescriptions;
+    AudioChannelDescription mChannelDescriptions[dvs::kMaxChannels];
+};
+
+UInt32 fill_layout(ChannelLayoutStorage& layout, UInt32 channels) {
+    const UInt32 n = std::min<UInt32>(channels, dvs::kMaxChannels);
     std::memset(&layout, 0, sizeof(layout));
-    layout.mChannelLayoutTag = kAudioChannelLayoutTag_DiscreteInOrder | channels;
+    layout.mChannelLayoutTag = kAudioChannelLayoutTag_UseChannelDescriptions;
+    layout.mNumberChannelDescriptions = n;
+    for (UInt32 c = 0; c < n; ++c) {
+        AudioChannelLabel lbl = kAudioChannelLabel_Discrete_0 + c;
+        if (c == 0) lbl = kAudioChannelLabel_Left;
+        else if (c == 1) lbl = kAudioChannelLabel_Right;
+        layout.mChannelDescriptions[c].mChannelLabel = lbl;
+    }
+    return static_cast<UInt32>(offsetof(ChannelLayoutStorage, mChannelDescriptions) +
+                               n * sizeof(AudioChannelDescription));
 }
 
 } // namespace
@@ -236,9 +252,10 @@ Desc describe(AudioObjectID obj, const AudioObjectPropertyAddress& a) {
             list.mBuffers[0].mData = nullptr; return raw(sizeof(list), &list);
         }
         if (s == kAudioDevicePropertyPreferredChannelLayout) {
-            static AudioChannelLayout layout;
+            static ChannelLayoutStorage layout;
             const UInt32 ch = channels_for_scope(scope);
-            fill_layout(layout, ch); return raw(sizeof(layout), &layout);
+            const UInt32 bytes = fill_layout(layout, ch);
+            return raw(bytes, &layout);
         }
     }
     if (stream(obj)) {
@@ -377,6 +394,8 @@ ULONG STDMETHODCALLTYPE ReleaseImpl(void*) { return 1; }
 
 OSStatus STDMETHODCALLTYPE InitializeImpl(AudioServerPlugInDriverRef, AudioServerPlugInHostRef host) {
     g.host = host;
+    mach_timebase_info(&g.timebase);
+    if (g.timebase.denom == 0) g.timebase = {1, 1};
     g.rxScratch.assign(static_cast<size_t>(kMaxBufferFrames) * dvs::kMaxChannels, 0.0f);
     g.txScratch.assign(static_cast<size_t>(kMaxBufferFrames) * dvs::kMaxChannels, 0.0f);
     // The daemon may not be running yet; attach() failing just means silence until it is.
@@ -385,6 +404,8 @@ OSStatus STDMETHODCALLTYPE InitializeImpl(AudioServerPlugInDriverRef, AudioServe
     const UInt32 outCh = (g.shm.is_open() && g.shm.tx_channels()) ? g.shm.tx_channels() : kDefaultChannels;
     g.liveInCh.store(inCh, std::memory_order_relaxed);
     g.liveOutCh.store(outCh, std::memory_order_relaxed);
+    g.pendingInCh.store(inCh, std::memory_order_relaxed);
+    g.pendingOutCh.store(outCh, std::memory_order_relaxed);
     g.negotiatedInCh.store(inCh, std::memory_order_relaxed);
     g.negotiatedOutCh.store(outCh, std::memory_order_relaxed);
     if (!g.watchRunning.exchange(true)) {
@@ -407,9 +428,24 @@ OSStatus STDMETHODCALLTYPE AddDeviceClientImpl(AudioServerPlugInDriverRef, Audio
 OSStatus STDMETHODCALLTYPE RemoveDeviceClientImpl(AudioServerPlugInDriverRef, AudioObjectID,
                                                   const AudioServerPlugInClientInfo*) { return noErr; }
 OSStatus STDMETHODCALLTYPE PerformDeviceConfigurationChangeImpl(AudioServerPlugInDriverRef,
-        AudioObjectID, UInt64, void*) { return noErr; }
+        AudioObjectID device, UInt64 action, void*) {
+    if (device == kDeviceID && action == kConfigActionChannels) {
+        const UInt32 inCh = g.pendingInCh.load(std::memory_order_relaxed);
+        const UInt32 outCh = g.pendingOutCh.load(std::memory_order_relaxed);
+        g.liveInCh.store(inCh, std::memory_order_relaxed);
+        g.liveOutCh.store(outCh, std::memory_order_relaxed);
+        g.negotiatedInCh.store(inCh, std::memory_order_relaxed);
+        g.negotiatedOutCh.store(outCh, std::memory_order_relaxed);
+        g.shm.attach();
+    }
+    g.configPending.store(false, std::memory_order_release);
+    return noErr;
+}
 OSStatus STDMETHODCALLTYPE AbortDeviceConfigurationChangeImpl(AudioServerPlugInDriverRef,
-        AudioObjectID, UInt64, void*) { return noErr; }
+        AudioObjectID, UInt64, void*) {
+    g.configPending.store(false, std::memory_order_release);
+    return noErr;
+}
 
 Boolean STDMETHODCALLTYPE HasPropertyImpl(AudioServerPlugInDriverRef, AudioObjectID object,
                                           pid_t, const AudioObjectPropertyAddress* address) {
@@ -501,8 +537,8 @@ OSStatus STDMETHODCALLTYPE StartIOImpl(AudioServerPlugInDriverRef, AudioObjectID
         g.shm.attach();
         g.rxPrimed.store(false, std::memory_order_relaxed);
         g.anchorSample = 0;
-        g.anchorHost = mach_absolute_time();
-        ++g.seed;
+        g.anchorHost.store(mach_absolute_time(), std::memory_order_release);
+        g.seed.fetch_add(1, std::memory_order_release);
     }
     return noErr;
 }
@@ -517,16 +553,15 @@ OSStatus STDMETHODCALLTYPE GetZeroTimeStampImpl(AudioServerPlugInDriverRef, Audi
                                                 Float64* sample_time, UInt64* host_time, UInt64* seed) {
     if (!sample_time || !host_time || !seed) return kAudioHardwareIllegalOperationError;
     const UInt64 now = mach_absolute_time();
-    const UInt64 elapsed = now - g.anchorHost;
-    mach_timebase_info_data_t timebase{};
-    mach_timebase_info(&timebase);
-    const long double ns = static_cast<long double>(elapsed) * timebase.numer / timebase.denom;
+    const UInt64 anchor = g.anchorHost.load(std::memory_order_acquire);
+    const UInt64 elapsed = (now >= anchor) ? (now - anchor) : 0;
+    const long double ns = static_cast<long double>(elapsed) * g.timebase.numer / g.timebase.denom;
     const Float64 frames = static_cast<Float64>(ns * kSampleRate / 1.0e9L);
     const UInt64 periods = static_cast<UInt64>(frames / kZeroTimeStampPeriod);
     *sample_time = g.anchorSample + periods * kZeroTimeStampPeriod;
     const long double period_ns = static_cast<long double>(periods * kZeroTimeStampPeriod) * 1.0e9L / kSampleRate;
-    *host_time = g.anchorHost + static_cast<UInt64>(period_ns * timebase.denom / timebase.numer);
-    *seed = g.seed;
+    *host_time = anchor + static_cast<UInt64>(period_ns * g.timebase.denom / g.timebase.numer);
+    *seed = g.seed.load(std::memory_order_acquire);
     return noErr;
 }
 

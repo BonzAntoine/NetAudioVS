@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -63,6 +64,9 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    // Isolate test shared memory from any live opendvs daemon.
+    ::setenv("OPENDVS_SHM_NAME", "OpenDVSShmTestHal", 1);
+
     // Stand in for the daemon: publish the SHM segment the driver attaches to.
     dvs::ShmBridge daemon;
     if (!daemon.create(48000, 8, 4, 4)) {
@@ -111,8 +115,7 @@ int main(int argc, char** argv) {
     static AudioServerPlugInHostInterface host_iface{};
     host_iface.PropertiesChanged = [](AudioServerPlugInHostRef, AudioObjectID, UInt32,
                                       const AudioObjectPropertyAddress*) -> OSStatus { return noErr; };
-    AudioServerPlugInHostInterface* host_ptr = &host_iface;
-    CHECK((*queried_ref)->Initialize(queried_ref, &host_ptr) == noErr);
+    CHECK((*queried_ref)->Initialize(queried_ref, &host_iface) == noErr);
 
     // --- Device object -----------------------------------------------------------------
     CFStringRef name = nullptr;

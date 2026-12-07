@@ -113,7 +113,7 @@ final class Daemon: ObservableObject {
     let binary: String
     static let appVersion: String =
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.1"
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.2"
 
     init() {
         binary = Daemon.locateBinary()
@@ -467,7 +467,7 @@ struct PanelView: View {
     private let accent = Color(red: 0.18, green: 0.55, blue: 0.82)
 
     var body: some View {
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             header
             Divider().overlay(Color.white.opacity(0.08))
             ScrollView {
@@ -734,165 +734,193 @@ struct RoutingMatrixView: View {
         let cols = groups.flatMap { $0.cols }
         let rxCount = max(daemon.rxChannels, 1)
 
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Text("Matrix  \u{00B7}  \(groups.count) \(groups.count == 1 ? "flow" : "flows") (\(cols.count) TX)  \u{00B7}  \(rxCount) RX  \u{00B7}  \(daemon.rxPatches.count) patched")
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
-                Spacer()
-                Toggle("Auto-follow", isOn: $daemon.rxFollow).toggleStyle(.switch)
-                Button("1:1 All") { daemon.patchAll1to1() }.buttonStyle(.borderedProminent).tint(accent)
-                Button("Clear All") { daemon.clearAllPatches() }.buttonStyle(.bordered)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(panel)
-
+        return VStack(spacing: 0) {
+            toolbar(groupsCount: groups.count, colsCount: cols.count, rxCount: rxCount)
             Divider().overlay(border)
-
             ScrollView([.horizontal, .vertical]) {
                 VStack(alignment: .leading, spacing: 0) {
-                    // Column header row
-                    HStack(spacing: 0) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("LOCAL RX  \\  REMOTE TX")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(accent)
-                            Text(daemon.deviceName)
-                                .font(.caption)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(width: leftW, height: 66, alignment: .leading)
-                        .background(raised)
-                        .overlay(Rectangle().stroke(border, lineWidth: 1))
-
-                        ForEach(groups) { grp in
-                            let cw = colWidth(for: grp.cols.count)
-                            VStack(spacing: 0) {
-                                HStack(spacing: 4) {
-                                    Text(grp.title)
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(grp.isPhantom ? .orange : accent)
-                                        .lineLimit(2)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    Spacer(minLength: 2)
-                                    if !grp.isPhantom && grp.cols.count >= 2 {
-                                        Button("1:1") { daemon.patchGroup1to1(grp) }
-                                            .font(.system(size: 10, weight: .bold))
-                                            .buttonStyle(.bordered)
-                                            .controlSize(.mini)
-                                    }
-                                }
-                                .padding(.horizontal, 8)
-                                .frame(width: cw * CGFloat(grp.cols.count), height: 40)
-                                .background(grp.isPhantom ? Color.orange.opacity(0.12) : raised)
-
-                                HStack(spacing: 0) {
-                                    ForEach(grp.cols) { col in
-                                        Text("\(col.ch + 1)")
-                                            .font(.system(size: 10, design: .monospaced))
-                                            .foregroundColor(hoverCol == col.id ? .white : .secondary)
-                                            .frame(width: cw, height: 26)
-                                            .background(hoverCol == col.id ? Color.white.opacity(0.08) : panel)
-                                            .overlay(Rectangle().stroke(border, lineWidth: 0.5))
-                                    }
-                                }
-                            }
-                            .overlay(Rectangle().stroke(Color.white.opacity(0.16), lineWidth: 1))
-                        }
-                    }
-
+                    columnHeaders(groups: groups)
                     if cols.isEmpty {
-                        Text(daemon.running
-                             ? "Listening for AES67 transmitters via SAP (239.255.255.255:9875)... Start OpenDVS on another Mac/Windows PC or enable AES67 on Dante."
-                             : "Press Start to discover AES67 transmitters on the LAN, then click TX \u{00D7} RX intersections to patch.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .padding(20)
+                        emptyBanner
                     }
-
-                    // Receiver rows
                     ForEach(0..<rxCount, id: \.self) { row in
-                        let activePatch = daemon.rxPatches.first { $0.localRxCh == row }
-                        let hasSig = row < 64 && ((daemon.rxSigMask & (1 << row)) != 0)
-                        HStack(spacing: 0) {
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(hasSig ? Color.green : Color.gray.opacity(0.35))
-                                    .frame(width: 7, height: 7)
-                                Text("RX \(row + 1)")
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundColor(hoverRow == row ? .white : .secondary)
-                                Spacer(minLength: 4)
-                                if let p = activePatch {
-                                    let shortDev = p.srcDevice.components(separatedBy: " : ").first ?? p.multicastIp
-                                    Text("\(shortDev):\(p.srcCh + 1)")
-                                        .font(.system(size: 10, design: .monospaced))
-                                        .foregroundColor(daemon.isStreamOnline(mcast: p.multicastIp, port: p.rtpPort) ? .green : .orange)
-                                        .lineLimit(1)
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .frame(width: leftW, height: cellH)
-                            .background(hoverRow == row ? Color.white.opacity(0.07) : panel)
-                            .overlay(Rectangle().stroke(border, lineWidth: 0.5))
-
-                            ForEach(groups) { grp in
-                                let cw = colWidth(for: grp.cols.count)
-                                ForEach(grp.cols) { col in
-                                    let checked = activePatch?.multicastIp == col.multicastIp &&
-                                        activePatch?.rtpPort == col.rtpPort &&
-                                        activePatch?.srcCh == col.ch
-                                    let online = daemon.isStreamOnline(mcast: col.multicastIp, port: col.rtpPort)
-                                    let hi = (hoverRow == row || hoverCol == col.id)
-                                    ZStack {
-                                        Rectangle()
-                                            .fill(hi ? Color.white.opacity(0.06) : (row % 2 == 0 ? canvas : Color.white.opacity(0.02)))
-                                        if checked {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .font(.system(size: 15))
-                                                .foregroundColor(online ? .green : .orange)
-                                        }
-                                    }
-                                    .frame(width: cw, height: cellH)
-                                    .overlay(Rectangle().stroke(border, lineWidth: 0.5))
-                                    .contentShape(Rectangle())
-                                    .onHover { inside in
-                                        if inside { hoverCol = col.id; hoverRow = row }
-                                    }
-                                    .onTapGesture {
-                                        if checked {
-                                            daemon.clearPatch(localRxCh: row)
-                                        } else {
-                                            daemon.setPatch(localRxCh: row, col: col)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        matrixRow(row: row, groups: groups)
                     }
                 }
             }
             .background(canvas)
-
             Divider().overlay(border)
-            HStack {
-                if let cid = hoverCol, let hc = cols.first(where: { $0.id == cid }) {
-                    let rowInfo = hoverRow.map { "  ->  RX \($0 + 1)" } ?? ""
-                    Text("\(hc.groupTitle)  \u{00B7}  TX Ch \(hc.ch + 1) (\(hc.multicastIp):\(hc.rtpPort))\(rowInfo)")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                } else {
-                    Text("Hover a cell to inspect stream details  \u{00B7}  Click to patch / unpatch")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 12).padding(.vertical, 5)
-            .background(panel)
+            statusBar(cols: cols)
         }
         .preferredColorScheme(.dark)
+    }
+
+    private func toolbar(groupsCount: Int, colsCount: Int, rxCount: Int) -> some View {
+        HStack(spacing: 12) {
+            Text("Matrix  \u{00B7}  \(groupsCount) \(groupsCount == 1 ? "flow" : "flows") (\(colsCount) TX)  \u{00B7}  \(rxCount) RX  \u{00B7}  \(daemon.rxPatches.count) patched")
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1)
+            Spacer()
+            Toggle("Auto-follow", isOn: $daemon.rxFollow).toggleStyle(.switch)
+            Button("1:1 All") { daemon.patchAll1to1() }.buttonStyle(.borderedProminent).tint(accent)
+            Button("Clear All") { daemon.clearAllPatches() }.buttonStyle(.bordered)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(panel)
+    }
+
+    private func statusBar(cols: [TxColItem]) -> some View {
+        HStack {
+            if let cid = hoverCol, let hc = cols.first(where: { $0.id == cid }) {
+                let rowInfo = hoverRow.map { "  ->  RX \($0 + 1)" } ?? ""
+                Text("\(hc.groupTitle)  \u{00B7}  TX Ch \(hc.ch + 1) (\(hc.multicastIp):\(hc.rtpPort))\(rowInfo)")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            } else {
+                Text("Hover a cell to inspect stream details  \u{00B7}  Click to patch / unpatch")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 5)
+        .background(panel)
+    }
+
+    private var emptyBanner: some View {
+        Text(daemon.running
+             ? "Listening for AES67 transmitters via SAP (239.255.255.255:9875)... Start OpenDVS on another Mac/Windows PC or enable AES67 on Dante."
+             : "Press Start to discover AES67 transmitters on the LAN, then click TX \u{00D7} RX intersections to patch.")
+            .font(.caption)
+            .foregroundColor(.secondary)
+            .padding(20)
+    }
+
+    private func columnHeaders(groups: [TxGroupSpan]) -> some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("LOCAL RX  \\  REMOTE TX")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(accent)
+                Text(daemon.deviceName)
+                    .font(.caption)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .frame(width: leftW, height: 66, alignment: .leading)
+            .background(raised)
+            .overlay(Rectangle().stroke(border, lineWidth: 1))
+
+            ForEach(groups) { grp in
+                groupHeader(grp: grp)
+            }
+        }
+    }
+
+    private func groupHeader(grp: TxGroupSpan) -> some View {
+        let cw = colWidth(for: grp.cols.count)
+        return VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Text(grp.title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(grp.isPhantom ? .orange : accent)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 2)
+                if !grp.isPhantom && grp.cols.count >= 2 {
+                    Button("1:1") { daemon.patchGroup1to1(grp) }
+                        .font(.system(size: 10, weight: .bold))
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(width: cw * CGFloat(grp.cols.count), height: 40)
+            .background(grp.isPhantom ? Color.orange.opacity(0.12) : raised)
+
+            HStack(spacing: 0) {
+                ForEach(grp.cols) { col in
+                    Text("\(col.ch + 1)")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(hoverCol == col.id ? .white : .secondary)
+                        .frame(width: cw, height: 26)
+                        .background(hoverCol == col.id ? Color.white.opacity(0.08) : panel)
+                        .overlay(Rectangle().stroke(border, lineWidth: 0.5))
+                }
+            }
+        }
+        .overlay(Rectangle().stroke(Color.white.opacity(0.16), lineWidth: 1))
+    }
+
+    private func matrixRow(row: Int, groups: [TxGroupSpan]) -> some View {
+        let activePatch = daemon.rxPatches.first { $0.localRxCh == row }
+        let hasSig = row < 64 && ((daemon.rxSigMask & (1 << row)) != 0)
+        return HStack(spacing: 0) {
+            rowLabel(row: row, activePatch: activePatch, hasSig: hasSig)
+            ForEach(groups) { grp in
+                groupCells(row: row, grp: grp, activePatch: activePatch)
+            }
+        }
+    }
+
+    private func groupCells(row: Int, grp: TxGroupSpan, activePatch: MatrixPatch?) -> some View {
+        let cw = colWidth(for: grp.cols.count)
+        return ForEach(grp.cols) { col in
+            matrixCell(row: row, col: col, width: cw, activePatch: activePatch)
+        }
+    }
+
+    private func rowLabel(row: Int, activePatch: MatrixPatch?, hasSig: Bool) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(hasSig ? Color.green : Color.gray.opacity(0.35))
+                .frame(width: 7, height: 7)
+            Text("RX \(row + 1)")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundColor(hoverRow == row ? .white : .secondary)
+            Spacer(minLength: 4)
+            if let p = activePatch {
+                let shortDev = p.srcDevice.components(separatedBy: " : ").first ?? p.multicastIp
+                Text("\(shortDev):\(p.srcCh + 1)")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(daemon.isStreamOnline(mcast: p.multicastIp, port: p.rtpPort) ? .green : .orange)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(width: leftW, height: cellH)
+        .background(hoverRow == row ? Color.white.opacity(0.07) : panel)
+        .overlay(Rectangle().stroke(border, lineWidth: 0.5))
+    }
+
+    private func matrixCell(row: Int, col: TxColItem, width: CGFloat, activePatch: MatrixPatch?) -> some View {
+        let checked = activePatch?.multicastIp == col.multicastIp &&
+            activePatch?.rtpPort == col.rtpPort &&
+            activePatch?.srcCh == col.ch
+        let online = daemon.isStreamOnline(mcast: col.multicastIp, port: col.rtpPort)
+        let hi = (hoverRow == row || hoverCol == col.id)
+        let bg = hi ? Color.white.opacity(0.06) : (row % 2 == 0 ? canvas : Color.white.opacity(0.02))
+        return ZStack {
+            Rectangle().fill(bg)
+            if checked {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 15))
+                    .foregroundColor(online ? .green : .orange)
+            }
+        }
+        .frame(width: width, height: cellH)
+        .overlay(Rectangle().stroke(border, lineWidth: 0.5))
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { hoverCol = col.id; hoverRow = row }
+        }
+        .onTapGesture {
+            if checked {
+                daemon.clearPatch(localRxCh: row)
+            } else {
+                daemon.setPatch(localRxCh: row, col: col)
+            }
+        }
     }
 }
