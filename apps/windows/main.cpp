@@ -84,6 +84,11 @@ std::vector<WasapiChoice> wasapiInChoices;
 std::vector<std::string> wasapiOutIds;
 SavedConfig savedCfg;
 std::vector<CardRect> cards;
+struct RoundedInputBox {
+    RECT rc{};
+    COLORREF bg{};
+};
+std::vector<RoundedInputBox> inputBoxes;
 
 void enable_dark_theme_apis(HWND hwnd) {
     if (HMODULE dwm = LoadLibraryW(L"dwmapi.dll")) {
@@ -188,6 +193,7 @@ std::wstring sibling(const wchar_t* name) {
 }
 
 HWND add(const wchar_t* cls, const wchar_t* text, DWORD style, int id, HFONT font) {
+    if (lstrcmpW(cls, L"STATIC") == 0) style |= SS_NOPREFIX;
     HWND h = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, 0, 0, 10, 10, win,
                              reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
                              GetModuleHandleW(nullptr), nullptr);
@@ -337,7 +343,7 @@ void refresh() {
         if (i.is_loopback || i.ipv4.empty()) continue;
         if (!targetIp.empty() && i.ipv4 == targetIp) ifSel = static_cast<int>(interfaces.size());
         interfaces.push_back(i);
-        std::wstring s = widen(i.name) + L"  ·  " + widen(i.ipv4) + (i.is_up ? L"" : L" (down)");
+        std::wstring s = widen(i.name) + L"  \u00B7  " + widen(i.ipv4) + (i.is_up ? L"" : L" (down)");
         SendMessageW(ifaceBox, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s.c_str()));
     }
     if (!interfaces.empty()) SendMessageW(ifaceBox, CB_SETCURSEL, ifSel, 0);
@@ -500,6 +506,157 @@ void draw_round_rect(HDC hdc, const RECT& rc, int radius, COLORREF fill, COLORRE
     DeleteObject(pen);
 }
 
+LRESULT CALLBACK dark_combo_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    switch (msg) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_MOUSEMOVE:
+        if (!GetPropW(hwnd, L"OpenDvsHover")) {
+            SetPropW(hwnd, L"OpenDvsHover", reinterpret_cast<HANDLE>(1));
+            TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
+            TrackMouseEvent(&tme);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        break;
+    case WM_MOUSELEAVE:
+        if (GetPropW(hwnd, L"OpenDvsHover")) {
+            RemovePropW(hwnd, L"OpenDvsHover");
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        break;
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+    case WM_ENABLE:
+        InvalidateRect(hwnd, nullptr, FALSE);
+        break;
+    case CB_SETCURSEL: {
+        LRESULT res = DefSubclassProc(hwnd, msg, wp, lp);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return res;
+    }
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        const int w = rc.right - rc.left;
+        const int h = rc.bottom - rc.top;
+        if (w > 0 && h > 0) {
+            HDC mem = CreateCompatibleDC(hdc);
+            HBITMAP bmp = CreateCompatibleBitmap(hdc, w, h);
+            HGDIOBJ oldBmp = SelectObject(mem, bmp);
+
+            HBRUSH pbg = CreateSolidBrush(kColRaised);
+            FillRect(mem, &rc, pbg);
+            DeleteObject(pbg);
+
+            const bool disabled = !IsWindowEnabled(hwnd);
+            const bool hovered = GetPropW(hwnd, L"OpenDvsHover") != nullptr;
+            const bool dropped = (SendMessageW(hwnd, CB_GETDROPPEDSTATE, 0, 0) != 0);
+            const bool focused = (GetFocus() == hwnd);
+
+            const COLORREF fill = disabled
+                ? RGB(38, 40, 44)
+                : ((hovered || dropped) ? RGB(43, 46, 51) : kColInput);
+            const COLORREF stroke = disabled
+                ? RGB(54, 57, 62)
+                : ((dropped || focused) ? kColAccent : (hovered ? RGB(92, 97, 106) : kColBorder));
+
+            draw_round_rect(mem, rc, 8, fill, stroke);
+
+            // Selected item label
+            std::wstring text;
+            const LRESULT sel = SendMessageW(hwnd, CB_GETCURSEL, 0, 0);
+            if (sel != CB_ERR) {
+                const LRESULT len = SendMessageW(hwnd, CB_GETLBTEXTLEN, static_cast<WPARAM>(sel), 0);
+                if (len > 0 && len < 4096) {
+                    text.assign(static_cast<size_t>(len) + 1, L'\0');
+                    SendMessageW(hwnd, CB_GETLBTEXT, static_cast<WPARAM>(sel),
+                                 reinterpret_cast<LPARAM>(text.data()));
+                    text.resize(static_cast<size_t>(len));
+                }
+            }
+            SetBkMode(mem, TRANSPARENT);
+            SetTextColor(mem, disabled ? kColMuted : kColText);
+            HGDIOBJ oldF = SelectObject(mem, fBody);
+            RECT tr{rc.left + 10, rc.top + 1, rc.right - 28, rc.bottom - 1};
+            DrawTextW(mem, text.c_str(), -1, &tr,
+                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            SelectObject(mem, oldF);
+
+            // Modern crisp chevron arrow on the right
+            const int cx = rc.right - 15;
+            const int cy = (rc.top + rc.bottom) / 2 - (dropped ? 1 : 2);
+            HPEN chevPen = CreatePen(PS_SOLID, 2, disabled ? kColSwitchOff : (hovered || dropped ? kColText : kColMuted));
+            HGDIOBJ oldPen = SelectObject(mem, chevPen);
+            if (dropped) {
+                MoveToEx(mem, cx - 4, cy + 3, nullptr);
+                LineTo(mem, cx, cy - 1);
+                LineTo(mem, cx + 4, cy + 3);
+            } else {
+                MoveToEx(mem, cx - 4, cy, nullptr);
+                LineTo(mem, cx, cy + 4);
+                LineTo(mem, cx + 4, cy);
+            }
+            SelectObject(mem, oldPen);
+            DeleteObject(chevPen);
+
+            BitBlt(hdc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+            SelectObject(mem, oldBmp);
+            DeleteObject(bmp);
+            DeleteDC(mem);
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_NCDESTROY:
+        RemovePropW(hwnd, L"OpenDvsHover");
+        RemoveWindowSubclass(hwnd, dark_combo_proc, 1);
+        break;
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
+void setup_modern_combo(HWND cb) {
+    if (!cb) return;
+    set_ctrl_theme(cb, L"DarkMode_CFD");
+    SendMessageW(cb, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), 22);
+    SendMessageW(cb, CB_SETITEMHEIGHT, 0, 26);
+    COMBOBOXINFO cbi{sizeof(cbi)};
+    if (GetComboBoxInfo(cb, &cbi) && cbi.hwndList) {
+        set_ctrl_theme(cbi.hwndList, L"DarkMode_Explorer");
+    }
+    SetWindowSubclass(cb, dark_combo_proc, 1, 0);
+}
+
+void draw_combo_item(const DRAWITEMSTRUCT* dis) {
+    if (!dis || dis->itemID == static_cast<UINT>(-1)) return;
+    HDC hdc = dis->hDC;
+    RECT rc = dis->rcItem;
+    const bool selected = (dis->itemState & ODS_SELECTED) != 0;
+    const bool disabled = (dis->itemState & ODS_DISABLED) != 0;
+
+    HBRUSH bg = CreateSolidBrush(selected ? kColAccent : kColInput);
+    FillRect(hdc, &rc, bg);
+    DeleteObject(bg);
+
+    std::wstring text;
+    const LRESULT len = SendMessageW(dis->hwndItem, CB_GETLBTEXTLEN, dis->itemID, 0);
+    if (len > 0 && len < 4096) {
+        text.assign(static_cast<size_t>(len) + 1, L'\0');
+        SendMessageW(dis->hwndItem, CB_GETLBTEXT, dis->itemID, reinterpret_cast<LPARAM>(text.data()));
+        text.resize(static_cast<size_t>(len));
+    }
+
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, disabled ? kColMuted : kColText);
+    HGDIOBJ oldF = SelectObject(hdc, fBody);
+    RECT tr{rc.left + 10, rc.top, rc.right - 10, rc.bottom};
+    DrawTextW(hdc, text.c_str(), -1, &tr,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(hdc, oldF);
+}
+
 void draw_toggle(const DRAWITEMSTRUCT* dis, bool checked, const wchar_t* title, const wchar_t* subtitle) {
     HDC hdc = dis->hDC;
     RECT rc = dis->rcItem;
@@ -572,6 +729,7 @@ void layout(int w, int h) {
     const int pad = 12;
     const int cardW = std::max(300, w - 2 * m);
     cards.clear();
+    inputBoxes.clear();
 
     int y = kHeaderH + 14;
 
@@ -580,7 +738,9 @@ void layout(int w, int h) {
     y += 22;
     int cy = y;
     MoveWindow(GetDlgItem(win, 1101), m + pad, y + 12, 120, 22, TRUE);
-    MoveWindow(nameEdit, m + cardW - pad - 240, y + 9, 240, 26, TRUE);
+    RECT nameBox{m + cardW - pad - 246, y + 8, m + cardW - pad, y + 36};
+    MoveWindow(nameEdit, nameBox.left + 8, nameBox.top + 5, 230, 18, TRUE);
+    inputBoxes.push_back({nameBox, kColInput});
     cards.push_back({cy, 44});
     y += 44 + 12;
 
@@ -588,8 +748,8 @@ void layout(int w, int h) {
     MoveWindow(GetDlgItem(win, 1102), m, y, cardW, 18, TRUE);
     y += 22;
     cy = y;
-    MoveWindow(ifaceBox, m + pad, y + 9, cardW - 2 * pad - 88, 220, TRUE);
-    MoveWindow(refreshBtn, m + cardW - pad - 80, y + 9, 80, 26, TRUE);
+    MoveWindow(ifaceBox, m + pad, y + 8, cardW - 2 * pad - 88, 220, TRUE);
+    MoveWindow(refreshBtn, m + cardW - pad - 80, y + 8, 80, 28, TRUE);
     cards.push_back({cy, 44});
     y += 44 + 12;
 
@@ -601,18 +761,22 @@ void layout(int w, int h) {
     MoveWindow(GetDlgItem(win, 1104), m + pad, y + 8, thirdW, 16, TRUE);
     MoveWindow(GetDlgItem(win, 1105), m + pad + thirdW + 12, y + 8, thirdW, 16, TRUE);
     MoveWindow(GetDlgItem(win, 1106), m + pad + 2 * (thirdW + 12), y + 8, thirdW, 16, TRUE);
-    MoveWindow(txEdit, m + pad, y + 26, thirdW, 25, TRUE);
-    MoveWindow(rxEdit, m + pad + thirdW + 12, y + 26, thirdW, 25, TRUE);
+    RECT txBox{m + pad, y + 26, m + pad + thirdW, y + 54};
+    RECT rxBox{m + pad + thirdW + 12, y + 26, m + pad + 2 * thirdW + 12, y + 54};
+    MoveWindow(txEdit, txBox.left + 6, txBox.top + 5, thirdW - 12, 18, TRUE);
+    MoveWindow(rxEdit, rxBox.left + 6, rxBox.top + 5, thirdW - 12, 18, TRUE);
+    inputBoxes.push_back({txBox, kColInput});
+    inputBoxes.push_back({rxBox, kColInput});
     MoveWindow(latBox, m + pad + 2 * (thirdW + 12), y + 26, thirdW, 180, TRUE);
 
-    MoveWindow(GetDlgItem(win, 1107), m + pad, y + 62, 120, 22, TRUE);
-    MoveWindow(wasapiInBox, m + pad + 124, y + 59, cardW - 2 * pad - 124, 220, TRUE);
-    MoveWindow(GetDlgItem(win, 1108), m + pad, y + 94, 120, 22, TRUE);
-    MoveWindow(wasapiOutBox, m + pad + 124, y + 91, cardW - 2 * pad - 124, 220, TRUE);
-    MoveWindow(GetDlgItem(win, 1109), m + pad, y + 125, 130, 20, TRUE);
-    MoveWindow(GetDlgItem(win, 1110), m + cardW - pad - 120, y + 125, 120, 20, TRUE);
-    cards.push_back({cy, 152});
-    y += 152 + 12;
+    MoveWindow(GetDlgItem(win, 1107), m + pad, y + 66, 120, 22, TRUE);
+    MoveWindow(wasapiInBox, m + pad + 124, y + 62, cardW - 2 * pad - 124, 220, TRUE);
+    MoveWindow(GetDlgItem(win, 1108), m + pad, y + 100, 120, 22, TRUE);
+    MoveWindow(wasapiOutBox, m + pad + 124, y + 96, cardW - 2 * pad - 124, 220, TRUE);
+    MoveWindow(GetDlgItem(win, 1109), m + pad, y + 132, 130, 20, TRUE);
+    MoveWindow(GetDlgItem(win, 1110), m + cardW - pad - 120, y + 132, 120, 20, TRUE);
+    cards.push_back({cy, 160});
+    y += 160 + 12;
 
     // 4. TEST SIGNAL
     MoveWindow(GetDlgItem(win, 1111), m, y, cardW, 18, TRUE);
@@ -620,7 +784,9 @@ void layout(int w, int h) {
     cy = y;
     MoveWindow(toneBtn, m + pad, y + 7, cardW - 2 * pad - 96, 36, TRUE);
     MoveWindow(GetDlgItem(win, 1112), m + cardW - pad - 88, y + 15, 24, 20, TRUE);
-    MoveWindow(toneChEdit, m + cardW - pad - 58, y + 12, 56, 25, TRUE);
+    RECT toneBox{m + cardW - pad - 58, y + 11, m + cardW - pad, y + 39};
+    MoveWindow(toneChEdit, toneBox.left + 6, toneBox.top + 5, 46, 18, TRUE);
+    inputBoxes.push_back({toneBox, kColInput});
     cards.push_back({cy, 50});
     y += 50 + 12;
 
@@ -647,7 +813,9 @@ void layout(int w, int h) {
 
     // Console log fills remaining space above footer
     int logH = std::max(60, h - kFooterH - 12 - y);
-    MoveWindow(logEdit, m, y, cardW, logH, TRUE);
+    RECT logBox{m, y, m + cardW, y + logH};
+    inputBoxes.push_back({logBox, kColInput});
+    MoveWindow(logEdit, logBox.left + 8, logBox.top + 6, cardW - 16, logH - 12, TRUE);
 
     // Footer button (Start/Stop right-aligned like macOS)
     int btnY = h - kFooterH + 11;
@@ -721,6 +889,11 @@ void paint_chrome(HWND hwnd) {
         draw_round_rect(mem, crc, 10, kColRaised, kColBorder);
     }
 
+    // Modern rounded dark containers around borderless edit & log controls
+    for (const auto& box : inputBoxes) {
+        draw_round_rect(mem, box.rc, 8, box.bg, kColBorder);
+    }
+
     // Footer bar
     RECT ftr{0, h - kFooterH, w, h};
     FillRect(mem, &ftr, brPanel);
@@ -731,8 +904,8 @@ void paint_chrome(HWND hwnd) {
     SelectObject(mem, fMono);
     SetTextColor(mem, kColMuted);
     RECT fTxt{20, h - kFooterH + 14, w - 230, h - 12};
-    DrawTextW(mem, L"AES67  ·  RTP  ·  SAP/SDP  ·  PTPv2  ·  WASAPI / WDM / ASIO", -1, &fTxt,
-              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    DrawTextW(mem, L"AES67  \u00B7  RTP  \u00B7  SAP/SDP  \u00B7  PTPv2  \u00B7  WASAPI / WDM / ASIO", -1, &fTxt,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
     SelectObject(mem, oldF);
     SelectObject(mem, oldPen);
@@ -794,31 +967,31 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         telemLbl = add(L"STATIC", liveTelem.c_str(), SS_LEFTNOWORDWRAP, ID_TELEM, fMono);
 
         // Interactive controls
-        nameEdit = add(WC_EDITW, savedCfg.device_name.c_str(), WS_BORDER | ES_AUTOHSCROLL | ES_RIGHT, NAME, fBody);
-        ifaceBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_VSCROLL, IFACE, fBody);
+        nameEdit = add(WC_EDITW, savedCfg.device_name.c_str(), ES_AUTOHSCROLL | ES_RIGHT, NAME, fBody);
+        ifaceBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, IFACE, fBody);
         refreshBtn = add(WC_BUTTON, L"Refresh", BS_OWNERDRAW, REFRESH, fBold);
 
-        txEdit = add(WC_EDITW, savedCfg.tx.c_str(), WS_BORDER | ES_NUMBER | ES_CENTER, TX, fBody);
-        rxEdit = add(WC_EDITW, savedCfg.rx.c_str(), WS_BORDER | ES_NUMBER | ES_CENTER, RX, fBody);
-        latBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST, LAT, fBody);
+        txEdit = add(WC_EDITW, savedCfg.tx.c_str(), ES_NUMBER | ES_CENTER, TX, fBody);
+        rxEdit = add(WC_EDITW, savedCfg.rx.c_str(), ES_NUMBER | ES_CENTER, RX, fBody);
+        latBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_TABSTOP, LAT, fBody);
         for (auto s : {L"4 ms", L"6 ms", L"10 ms"}) SendMessageW(latBox, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s));
         SendMessageW(latBox, CB_SETCURSEL, savedCfg.latency_idx, 0);
 
-        wasapiInBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_VSCROLL, WASAPI_IN, fBody);
-        wasapiOutBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_VSCROLL, WASAPI_OUT, fBody);
+        wasapiInBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, WASAPI_IN, fBody);
+        wasapiOutBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, WASAPI_OUT, fBody);
 
         toneBtn = add(WC_BUTTON, L"", BS_OWNERDRAW, TONE, fBody);
-        toneChEdit = add(WC_EDITW, savedCfg.tone_ch.c_str(), WS_BORDER | ES_NUMBER | ES_CENTER, TONE_CH, fBody);
+        toneChEdit = add(WC_EDITW, savedCfg.tone_ch.c_str(), ES_NUMBER | ES_CENTER, TONE_CH, fBody);
         followBtn = add(WC_BUTTON, L"", BS_OWNERDRAW, FOLLOW, fBody);
         ptpLeaderBtn = add(WC_BUTTON, L"", BS_OWNERDRAW, PTP_LEADER, fBody);
 
         startBtn = add(WC_BUTTON, L"Start", BS_OWNERDRAW, START, fBold);
         stopBtn = add(WC_BUTTON, L"Stop", BS_OWNERDRAW, STOP, fBold);
 
-        logEdit = add(WC_EDITW, L"", WS_BORDER | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL | WS_HSCROLL,
+        logEdit = add(WC_EDITW, L"", ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL,
                       LOG, fMono);
 
-        for (HWND c : {ifaceBox, latBox, wasapiInBox, wasapiOutBox}) set_ctrl_theme(c, L"DarkMode_CFD");
+        for (HWND c : {ifaceBox, latBox, wasapiInBox, wasapiOutBox}) setup_modern_combo(c);
         for (HWND e : {nameEdit, txEdit, rxEdit, toneChEdit, logEdit}) set_ctrl_theme(e, L"DarkMode_Explorer");
 
         update_flow_label();
@@ -875,10 +1048,24 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetTextColor(hdc, kColText);
         return reinterpret_cast<INT_PTR>(brInput);
     }
+    case WM_MEASUREITEM: {
+        auto* mis = reinterpret_cast<MEASUREITEMSTRUCT*>(lp);
+        if (mis && mis->CtlType == ODT_COMBOBOX) {
+            mis->itemHeight = 26;
+            return TRUE;
+        }
+        return FALSE;
+    }
     case WM_DRAWITEM: {
         const auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
         if (!dis) return FALSE;
         switch (dis->CtlID) {
+        case IFACE:
+        case LAT:
+        case WASAPI_IN:
+        case WASAPI_OUT:
+            draw_combo_item(dis);
+            return TRUE;
         case REFRESH:
             draw_button(dis, kColRaised, kColInput, kColBorder, L"Refresh");
             return TRUE;
@@ -903,6 +1090,10 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COMMAND: {
         const int id = LOWORD(wp);
         const int code = HIWORD(wp);
+        if ((id == IFACE || id == LAT || id == WASAPI_IN || id == WASAPI_OUT) &&
+            (code == CBN_DROPDOWN || code == CBN_CLOSEUP || code == CBN_SELCHANGE)) {
+            if (lp) InvalidateRect(reinterpret_cast<HWND>(lp), nullptr, FALSE);
+        }
         if (id == TX && code == EN_CHANGE) {
             update_flow_label();
         } else if (id == REFRESH) {
