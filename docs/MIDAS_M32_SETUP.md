@@ -1,82 +1,81 @@
-# Panduan Setup Midas M32 Live + Klark Teknik DN32-DANTE
+# Midas M32 Live + Klark Teknik DN32-DANTE Setup Guide
 
-Panduan praktis menghubungkan **Midas M32 Live** (dengan expansion card **Klark Teknik DN32-DANTE**) ke **OpenDVS** di jaringan lokal gereja.
-
----
-
-## 1. Prasyarat Hardware & Jaringan
-
-1. **Kabel & Switch:**
-   - Gunakan kabel LAN **Cat5e / Cat6** minimal **Gigabit Ethernet (1000 Mbps)**.
-   - Hindari Wi-Fi untuk audio AES67/PTP—multicast dan timing PTPv2 sangat tidak stabil di Wi-Fi. Sambungkan Mac/PC lewat port Ethernet langsung atau adapter USB-C/Thunderbolt-to-Gigabit Ethernet.
-   - Jika memakai **Managed Switch**, konfigurasi yang direkomendasikan:
-     - **IGMP Snooping:** Enable (dan pastikan ada *IGMP Querier* aktif di VLAN audio agar multicast `239.69.x.x` dan `239.255.255.255` mengalir dengan benar).
-     - **EEE / Green Ethernet (802.3az):** **Disable**! Fitur hemat daya ini sering memicu *clock drop* pada Dante/AES67.
-     - **QoS / DSCP:** Prioritaskan DSCP `46` (EF) dan `56` (CS7) di antrean tertinggi.
-2. **Subnet IP:**
-   - Pastikan DN32-DANTE (port Primary) dan Ethernet Mac/PC berada di **subnet IPv4 yang sama** (misal `192.168.10.x / 255.255.255.0` atau Link-Local `169.254.x.x`).
+Practical guide for connecting a **Midas M32 Live** (with a **Klark Teknik DN32-DANTE** expansion card) to **OpenDVS** over a local church network.
 
 ---
 
-## 2. Mengaktifkan Mode AES67 di Klark Teknik DN32-DANTE
+## 1. Hardware & Network Prerequisites
 
-DN32-DANTE menggunakan modul **Audinate Brooklyn II** yang mendukung AES67 mulai firmware **v4.1.x / v4.2.x** ke atas.
-
-1. Buka aplikasi **Dante Controller** di Mac atau Windows.
-2. Klik dua kali perangkat **DN32-DANTE** untuk membuka jendela **Device View**.
-3. Cek apakah terdapat tab **AES67 Config**:
-   - Jika **belum ada**, buka menu **Dante Updater** di Dante Controller dan perbarui firmware kartu DN32-DANTE ke versi terbaru yang mendukung AES67.
-4. Di tab **AES67 Config**:
-   - Ubah **AES67 Mode** menjadi **Enabled**.
-   - Catat/pastikan **Multicast Prefix** berada di rentang `239.69.x.x` (default Audinate).
-   - Klik **Reboot** pada perangkat DN32-DANTE agar mode AES67 aktif.
-5. Verifikasi di tab **Clock Status** Dante Controller:
-   - DN32-DANTE harus beroperasi di **48 kHz** (samakan juga *Setup → Config → Sample Rate* di Midas M32 Live menjadi **48 kHz**!).
+1. **Cables & Switch:**
+   - Use **Cat5e / Cat6** LAN cables rated for at least **Gigabit Ethernet (1000 Mbps)**.
+   - Avoid Wi-Fi for AES67/PTP audio—multicast and PTPv2 timing are highly unstable over Wi-Fi. Connect your Mac/PC via a wired Ethernet port or a USB-C/Thunderbolt-to-Gigabit Ethernet adapter.
+   - If using a **Managed Switch**, recommended settings are:
+     - **IGMP Snooping:** Enabled (and ensure an active *IGMP Querier* exists on the audio VLAN so `239.69.x.x` and `239.255.255.255` multicast flows forward properly).
+     - **EEE / Green Ethernet (802.3az):** **Disabled**! This power-saving feature frequently triggers clock drops on Dante/AES67.
+     - **QoS / DSCP:** Prioritize DSCP `46` (EF) and `56` (CS7) in the highest priority queues.
+2. **IP Subnet:**
+   - Ensure the DN32-DANTE (Primary port) and the Mac/PC Ethernet interface are on the **same IPv4 subnet** (e.g., `192.168.10.x / 255.255.255.0` or Link-Local `169.254.x.x`).
 
 ---
 
-## 3. Routing di Midas M32 Live
+## 2. Enabling AES67 Mode on Klark Teknik DN32-DANTE
 
-Pastikan routing internal M32 sudah diarahkan ke Expansion Card (`Card`):
-- **Mengirim audio dari M32 ke Komputer (TX via Card):**
-  - Di M32: masuk ke **Routing → Card Out** (pilih sumber mis. `Local 1-8`, `AES50 A1-8`, `Out 1-8`, atau `P16 1-8`).
-- **Menerima audio dari Komputer ke M32 (RX via Card):**
-  - Di M32: masuk ke **Routing → Home / Inputs** (atau **Aux In**), pilih blok input dari `Card 1-8`, `Card 9-16`, dst.
+The DN32-DANTE uses an **Audinate Brooklyn II** module that supports AES67 starting from firmware **v4.1.x / v4.2.x** and above.
 
----
-
-## 4. Routing Arah Komputer → M32 (Menggunakan Dante Controller)
-
-1. Jalankan **OpenDVS** di Mac/Windows dengan interface Ethernet gereja dan konfigurasi TX flow (mis. `OpenDVS-TX-1`, multicast `239.69.10.1`, port `5004`, 8 channel).
-2. Di **Dante Controller**, buka tab **Routing**:
-   - Gulir ke sisi paling kanan di bagian **Transmitters** — stream dari OpenDVS akan muncul dengan warna **biru** (penanda AES67 pihak ketiga).
-   - Atau buka **Device View (DN32-DANTE) → tab Receive**, lalu lihat bagian bawah pada **Available Channels**.
-3. Klik silang antara channel **OpenDVS (biru)** ke **Receive Channel 1–8 DN32-DANTE**.
-4. Tunggu ikon centang hijau muncul; audio dari DAW/komputer kini masuk ke `Card In 1–8` di Midas M32 Live.
+1. Open **Dante Controller** on Mac or Windows.
+2. Double-click the **DN32-DANTE** device to open **Device View**.
+3. Check whether the **AES67 Config** tab is present:
+   - If **missing**, open **Dante Updater** inside Dante Controller and update the DN32-DANTE firmware to the latest version that supports AES67.
+4. In the **AES67 Config** tab:
+   - Set **AES67 Mode** to **Enabled**.
+   - Note/confirm the **Multicast Prefix** is in the `239.69.x.x` range (Audinate default).
+   - Click **Reboot** on the DN32-DANTE device so AES67 mode takes effect.
+5. Verify in Dante Controller's **Clock Status** tab:
+   - DN32-DANTE must run at **48 kHz** (also match *Setup → Config → Sample Rate* on the Midas M32 Live to **48 kHz**!).
 
 ---
 
-## 5. Routing Arah M32 → Komputer (AES67 Multicast Flow)
+## 3. Routing on the Midas M32 Live
 
-Karena Dante Controller tidak bisa mengatur *Receive* pada perangkat AES67 pihak ketiga secara remote:
-
-1. Di **Dante Controller**, buka **Device View (DN32-DANTE) → tab Transmit**.
-2. Klik ikon **Create Multicast Flow** (ikon gelombang multicast di toolbar).
-3. **Centang kotak "AES67"** pada dialog pembuatan multicast flow (wajib dicentang; jika tidak dicentang, DN32-DANTE akan membuat Dante multicast biasa, bukan AES67!).
-4. Pilih maksimal **8 channel** per flow (mis. Transmit Ch 1–8 untuk Flow 1; buat Flow 2 untuk Ch 9–16 jika perlu lebih banyak channel).
-5. DN32-DANTE akan menyiarkan stream tersebut via SAP/SDP.
-6. Di aplikasi **OpenDVS**, daftar stream yang ditemukan akan muncul otomatis → pilih stream DN32-DANTE tersebut untuk diarahkan ke channel input Virtual Soundcard (Ch 1–8, 9–16, dst.).
+Make sure internal M32 routing is patched to/from the Expansion Card (`Card`):
+- **Sending audio from M32 to Computer (TX via Card):**
+  - On M32: open **Routing → Card Out** (select sources such as `Local 1-8`, `AES50 A1-8`, `Out 1-8`, or `P16 1-8`).
+- **Receiving audio from Computer to M32 (RX via Card):**
+  - On M32: open **Routing → Home / Inputs** (or **Aux In**), and select input blocks from `Card 1-8`, `Card 9-16`, etc.
 
 ---
 
-## 6. Troubleshooting Cepat
+## 4. Routing Computer → M32 (Using Dante Controller)
 
-- **Stream OpenDVS tidak muncul di Dante Controller:**
-  - Pastikan Mac/PC memakai interface **Ethernet** yang benar (bukan Wi-Fi) saat menjalankan OpenDVS.
-  - Cek Firewall macOS/Windows tidak memblokir UDP port `9875` (SAP), `319`/`320` (PTPv2), dan `5004+` (RTP).
-  - Pastikan multicast prefix TX berada di `239.x.x.x` dan subnet sama dengan DN32-DANTE.
-- **Audio terdengar klik / *glitches*:**
-  - Pastikan M32 dan OpenDVS sama-sama di **48 kHz**.
-  - Naikkan buffer latensi OpenDVS dari `4 ms` ke `6 ms` atau `10 ms`.
-  - Cek status PTPv2 di OpenDVS sudah `LOCKED` ke clock DN32-DANTE dan tidak terputus akibat kabel/EEE switch.
+1. Launch **OpenDVS** on Mac/Windows using the church Ethernet interface and TX flow configuration (e.g., `OpenDVS-TX-1`, multicast `239.69.10.1`, port `5004`, 8 channels).
+2. In **Dante Controller**, open the **Routing** tab:
+   - Scroll to the far right of the **Transmitters** section — streams from OpenDVS appear in **blue** (indicating third-party AES67).
+   - Alternatively, open **Device View (DN32-DANTE) → Receive** tab and check **Available Channels** at the bottom.
+3. Click the crosspoint connecting the **OpenDVS (blue)** transmitter channels to **DN32-DANTE Receive Channels 1–8**.
+4. Wait for the green checkmark icon to appear; audio from your DAW/computer now feeds `Card In 1–8` on the Midas M32 Live.
 
+---
+
+## 5. Routing M32 → Computer (AES67 Multicast Flow)
+
+Because Dante Controller cannot remotely configure *Receive* subscriptions on third-party AES67 devices:
+
+1. In **Dante Controller**, open **Device View (DN32-DANTE) → Transmit** tab.
+2. Click the **Create Multicast Flow** icon (multicast wave icon in the toolbar).
+3. **Check the "AES67" checkbox** in the Create Multicast Flow dialog (mandatory; if left unchecked, DN32-DANTE creates a standard Dante multicast flow instead of AES67!).
+4. Select up to **8 channels** per flow (e.g., Transmit Ch 1–8 for Flow 1; create Flow 2 for Ch 9–16 if more channels are needed).
+5. DN32-DANTE will announce that stream via SAP/SDP.
+6. In the **OpenDVS** app, discovered streams appear automatically → select that DN32-DANTE stream to route it into Virtual Soundcard input channels (Ch 1–8, 9–16, etc.).
+
+---
+
+## 6. Quick Troubleshooting
+
+- **OpenDVS stream does not appear in Dante Controller:**
+  - Verify Mac/PC is using the correct wired **Ethernet** interface (not Wi-Fi) when running OpenDVS.
+  - Check that macOS/Windows firewalls do not block UDP ports `9875` (SAP), `319`/`320` (PTPv2), and `5004+` (RTP).
+  - Verify the TX multicast prefix is in `239.x.x.x` and on the same subnet as DN32-DANTE.
+- **Audio has clicks / glitches:**
+  - Verify both M32 and OpenDVS are set to **48 kHz**.
+  - Increase the OpenDVS latency buffer from `4 ms` to `6 ms` or `10 ms`.
+  - Confirm PTPv2 status in OpenDVS is `LOCKED` to the DN32-DANTE clock and not dropping due to cables or switch EEE.

@@ -1,33 +1,33 @@
-# Panduan Pengembangan & Instalasi macOS (≥ 12 Monterey)
+# macOS Development & Installation Guide (≥ 12 Monterey)
 
-Dokumen ini menjelaskan implementasi driver virtual audio pada **macOS 12+** menggunakan **CoreAudio HAL `AudioServerPlugIn`** serta kendala sandbox yang perlu diperhatikan.
-
----
-
-## 1. Kenapa Menggunakan `AudioServerPlugIn` (Bukan Kext)?
-
-- Sejak macOS Catalina/Big Sur/Monterey (12+), Apple menghapus/membatasi *kernel extension* (`.kext`) pihak ketiga.
-- **`AudioServerPlugIn`** berjalan sepenuhnya di **user-space** di dalam daemon sistem `coreaudiod`.
-- Tidak memerlukan *kext signing* atau menonaktifkan SIP (*System Integrity Protection*), dan muncul secara native di **Audio MIDI Setup**, **Logic Pro**, **Reaper**, **Pro Tools**, **OBS**, **Zoom**, dll.
+This document describes the virtual audio driver implementation on **macOS 12+** using **CoreAudio HAL `AudioServerPlugIn`** along with sandbox constraints to keep in mind.
 
 ---
 
-## 2. Aturan Sandbox `coreaudiod` pada macOS 12+
+## 1. Why Use `AudioServerPlugIn` (Instead of a Kext)?
 
-Hasil inspeksi profil sandbox `/System/Library/Sandbox/Profiles/com.apple.audio.coreaudiod.sb` di macOS 12.7.6 menunjukkan:
-- **Diizinkan:** `(allow ipc-posix-shm)` — komunikasi POSIX Shared Memory via `shm_open()` + `mmap()`.
-- **Dibatasi:** Akses baca/tulis file sembarangan di `/tmp` atau home directory diblokir sandbox.
-
-**Implikasi Implementasi di `OpenDVSPlugIn.cpp` & `ShmBridge`:**
-1. **Gunakan `shm_open`**, bukan file biasa di `/tmp`.
-2. **Panjang nama `shm_open` di macOS maksimal 31 karakter** (termasuk `/` di depan). Gunakan nama pendek seperti `"/OpenDVSShmV1"`.
-3. **Permission lintas user:** `coreaudiod` berjalan sebagai user `_coreaudiod`, sedangkan daemon/CLI OpenDVS berjalan sebagai user login biasa. Saat membuat objek SHM, panggil `fchmod(fd, 0666)` agar kedua proses dapat melakukan `mmap` baca/tulis tanpa `EACCES`.
+- Since macOS Catalina/Big Sur/Monterey (12+), Apple deprecated and restricted third-party kernel extensions (`.kext`).
+- **`AudioServerPlugIn`** runs entirely in **user-space** inside the `coreaudiod` system daemon.
+- It does not require kext signing or disabling SIP (*System Integrity Protection*), and appears natively in **Audio MIDI Setup**, **Logic Pro**, **Reaper**, **Pro Tools**, **OBS**, **Zoom**, etc.
 
 ---
 
-## 3. Struktur Bundle `OpenDVS.driver`
+## 2. `coreaudiod` Sandbox Rules on macOS 12+
 
-Target CMake `OpenDVSDriver` menghasilkan bundle macOS:
+Inspecting the `/System/Library/Sandbox/Profiles/com.apple.audio.coreaudiod.sb` sandbox profile on macOS 12.7.6 shows:
+- **Allowed:** `(allow ipc-posix-shm)` — POSIX Shared Memory communication via `shm_open()` + `mmap()`.
+- **Restricted:** Arbitrary file reads/writes in `/tmp` or user home directories are blocked by the sandbox.
+
+**Implementation Implications in `OpenDVSPlugIn.cpp` & `ShmBridge`:**
+1. **Use `shm_open`**, not regular files in `/tmp`.
+2. **Maximum `shm_open` name length on macOS is 31 characters** (including the leading `/`). Use a short name such as `"/OpenDVSShmV1"`.
+3. **Cross-user permissions:** `coreaudiod` runs as user `_coreaudiod`, whereas the OpenDVS daemon/CLI runs as the logged-in user. When creating the SHM object, call `fchmod(fd, 0666)` so both processes can `mmap` read/write without `EACCES`.
+
+---
+
+## 3. `OpenDVS.driver` Bundle Structure
+
+CMake target `OpenDVSDriver` produces a macOS bundle:
 
 ```text
 OpenDVS.driver/
@@ -37,50 +37,47 @@ OpenDVS.driver/
         └── OpenDVS       # Mach-O dynamic/bundle binary
 ```
 
-### Properti Penting di `AudioServerPlugIn`
-- **Factory Function:** `OpenDVS_Create` terdaftar di `Info.plist` pada key `CFPlugInFactories` dengan tipe interface `443ABAB8-E7B3-491A-B985-BEB9187030DB` (`kAudioServerPlugInTypeUUID`).
-- **Factory harus menerima UUID apa pun.** `coreaudiod` memanggil factory dengan `kAudioServerPlugInDriverInterfaceUUID` (`EEA5773D-…`), bukan type UUID. Kalau factory menolak dan mengembalikan `NULL`, host crash dengan `EXC_BAD_ACCESS` di `0x20` dan log menampilkan `Failed to load driver service!`.
-- **Bundle wajib ditandatangani.** Bundle tanpa tanda tangan ditolak; `install_macos_driver.sh` melakukan `codesign --sign -` (ad-hoc) setelah copy.
-- **Channel & Sample Rate:**
-  - Default `48000.0 Hz` (mendukung `44100`, `48000`, `88200`, `96000` Hz sesuai tabel device).
-  - Format stream internal CoreAudio: `kAudioFormatLinearPCM` `Float32` interleaved (atau non-interleaved), sesuai yang diekspos oleh DAW.
-  - Jumlah channel TX/RX (hingga `64×64`) dibaca dari header `ShmBridge` (atau default `16×16` jika daemon belum berjalan).
-- **Zero-Allocation di `DoIOOperation`:**
-  - Fungsi `DoIOOperation` berjalan di *real-time audio thread* CoreAudio (`AURemoteIO`). Hanya lakukan baca/tulis ke ring buffer `ShmBridge` (atau `memset` nol jika daemon belum aktif).
+### Key Properties in `AudioServerPlugIn`
+- **Factory Function:** `OpenDVS_Create` registered in `Info.plist` under `CFPlugInFactories` with interface type `443ABAB8-E7B3-491A-B985-BEB9187030DB` (`kAudioServerPlugInTypeUUID`).
+- **Channels & Sample Rate:**
+  - Default `48000.0 Hz` (supports `44100`, `48000`, `88200`, `96000` Hz per the device rate table).
+  - Internal CoreAudio stream format: `kAudioFormatLinearPCM` `Float32` interleaved (or non-interleaved), as exposed to DAWs.
+  - TX/RX channel counts (up to `64×64`) are read from the `ShmBridge` header (or default to `16×16` if the daemon is not yet running).
+- **Zero-Allocation in `DoIOOperation`:**
+  - `DoIOOperation` executes on CoreAudio's real-time audio thread (`AURemoteIO`). Only perform reads/writes against the `ShmBridge` ring buffers (or `memset` zero-fill if the daemon is inactive).
 
 ---
 
-## 4. Build & Instalasi di macOS
+## 4. Building & Installing on macOS
 
-### Prasyarat
+### Prerequisites
 - Xcode Command Line Tools (`clang++`, `CoreAudio.framework`, `CoreFoundation.framework`)
 - `cmake` ≥ 3.16
 
-### Langkah Build (setelah semua target sumber selesai)
+### Build Steps (once all source targets are ready)
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-### Instalasi Driver HAL (memerlukan `sudo`)
+### Installing the HAL Driver (requires `sudo`)
 ```bash
 sudo cp -R build/OpenDVS.driver /Library/Audio/Plug-Ins/HAL/
 sudo killall coreaudiod
 ```
 
-### Verifikasi & Debugging
-1. Cek apakah driver termuat oleh sistem:
+### Verification & Debugging
+1. Check whether the driver is loaded by the system:
    ```bash
    system_profiler SPAudioDataType
    ```
-   atau buka aplikasi **Audio MIDI Setup** (`/Applications/Utilities/Audio MIDI Setup.app`) dan pastikan perangkat **OpenDVS** muncul dengan input & output channel sesuai konfigurasi.
-2. Pantau log `coreaudiod` jika driver gagal dimuat:
+   or open **Audio MIDI Setup** (`/Applications/Utilities/Audio MIDI Setup.app`) and verify that **OpenDVS** appears with the configured input & output channels.
+2. Monitor `coreaudiod` logs if the driver fails to load:
    ```bash
    log stream --predicate 'process == "coreaudiod"' --level debug
    ```
-3. Untuk menghapus driver:
+3. To uninstall the driver:
    ```bash
    sudo rm -rf /Library/Audio/Plug-Ins/HAL/OpenDVS.driver
    sudo killall coreaudiod
    ```
-

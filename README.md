@@ -1,95 +1,93 @@
 # OpenDVS — Open AES67 Virtual Soundcard (Personal / Church Internal Use)
 
-OpenDVS adalah proyek *virtual soundcard* berbasis standar terbuka **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, dan RTP PCM) yang dirancang untuk penggunaan internal non-profit (gereja) agar komputer **macOS (≥ 12)** dan **Windows 10** dapat bertukar audio multi-channel lewat Ethernet dengan perangkat Dante yang mendukung mode AES67—khususnya **Midas M32 Live** dengan expansion card **Klark Teknik DN32-DANTE (Audinate Brooklyn II)**.
+OpenDVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP PCM) virtual soundcard project designed for internal non-profit (church) use so **macOS (≥ 12)** and **Windows 10** computers can exchange multi-channel audio over Ethernet with Dante devices that support AES67 mode—specifically the **Midas M32 Live** with a **Klark Teknik DN32-DANTE (Audinate Brooklyn II)** expansion card.
 
-> **Penting — Cakupan & Batasan Protokol**
-> Proyek ini **tidak** menggunakan atau melakukan *reverse engineering* terhadap protokol proprietary Audinate Dante.
-> - **Arah Komputer → Mixer:** Menggunakan **SAP/SDP** (`239.255.255.255:9875`) sehingga stream muncul di **Dante Controller** sebagai aliran **AES67 (warna biru)** dan dapat langsung di-route ke channel input M32.
-> - **Arah Mixer → Komputer:** Menggunakan **AES67 Multicast Flow** yang dibuat pada DN32-DANTE di Dante Controller (maks. 8 channel per flow), lalu diterima dan di-route oleh aplikasi OpenDVS.
-> - **Sample Rate:** Interoperabilitas AES67 pada perangkat Dante berjalan tetap di **48 kHz** (L24 / L16 PCM, *packet time* 1 ms).
-
----
-
-## Target Fitur (Setara Basic DVS di Jalur AES67)
-
-- **Channel:** Konfigurabel hingga **64×64 @ 48 kHz** (dan dukungan lokal hingga 32×32 @ 96 kHz pada driver).
-- **Encoding:** PCM 16-, 24-, atau 32-bit (wire format AES67: L24 / L16).
-- **Latency Buffer:** **4 ms, 6 ms, 10 ms**.
-- **Flows:** Hingga **16 flow** (maks. 8 channel per AES67 multicast flow untuk kompatibilitas Brooklyn II).
-- **Clocking:** **PTPv2 (IEEE 1588-2008) Domain 0** Follower + opsi Leader fallback.
-- **Platform:**
-  - **macOS ≥ 12 (Monterey):** CoreAudio HAL `AudioServerPlugIn` (`.driver` user-space).
-  - **Windows 10:** ASIO (`.dll` user-space) dan WDM/WaveRT (`.sys` kernel-mode via WDK).
+> **Important — Protocol Scope & Limitations**
+> This project does **not** use or reverse-engineer Audinate's proprietary Dante protocol.
+> - **Computer → Mixer:** Uses **SAP/SDP** (`239.255.255.255:9875`) so streams appear in **Dante Controller** as **AES67 (blue)** streams and can be routed directly to M32 input channels.
+> - **Mixer → Computer:** Uses an **AES67 Multicast Flow** created on the DN32-DANTE in Dante Controller (max 8 channels per flow), then received and routed by the OpenDVS application.
+> - **Sample Rate:** AES67 interoperability on Dante devices runs fixed at **48 kHz** (L24 / L16 PCM, 1 ms packet time).
 
 ---
 
-## Struktur Direktori
+## Feature Targets (Equivalent to Basic DVS over AES67)
+
+- **Channels:** Configurable up to **64×64 @ 48 kHz** (and local driver support up to 32×32 @ 96 kHz).
+- **Encoding:** 16-, 24-, or 32-bit PCM (AES67 wire format: L24 / L16).
+- **Latency Buffers:** **4 ms, 6 ms, 10 ms**.
+- **Flows:** Up to **16 flows** (max 8 channels per AES67 multicast flow for Brooklyn II compatibility).
+- **Clocking:** **PTPv2 (IEEE 1588-2008) Domain 0** Follower + optional Leader fallback.
+- **Platforms:**
+  - **macOS ≥ 12 (Monterey):** CoreAudio HAL `AudioServerPlugIn` (user-space `.driver`).
+  - **Windows 10:** ASIO (user-space `.dll`) and WDM/WaveRT (kernel-mode `.sys` via WDK).
+
+---
+
+## Directory Structure
 
 ```text
 dvs/
 ├── CMakeLists.txt
 ├── README.md
 ├── docs/
-│   ├── ARCHITECTURE.md        # Arsitektur engine, IPC shared memory, dan driver OS
-│   ├── PROTOCOL_AES67.md      # Spesifikasi PTPv2, SAP/SDP, RTP L24/L16, QoS DSCP
-│   ├── MIDAS_M32_SETUP.md     # Panduan setting Midas M32 Live + DN32-DANTE & switch
-│   ├── PLATFORM_MACOS.md      # Build, sandbox CoreAudio, & install .driver di macOS 12+
-│   ├── PLATFORM_WINDOWS.md    # Build & signing driver ASIO + WDM/WaveRT di Windows 10
-│   └── DEVELOPMENT_PLAN.md    # Status modul saat ini, roadmap, & checklist pengujian
-├── include/dvs/               # Header C++17 core engine
+│   ├── ARCHITECTURE.md        # Engine architecture, shared memory IPC, and OS drivers
+│   ├── PROTOCOL_AES67.md      # PTPv2, SAP/SDP, RTP L24/L16, and QoS DSCP specifications
+│   ├── MIDAS_M32_SETUP.md     # Midas M32 Live + DN32-DANTE & network switch setup guide
+│   ├── PLATFORM_MACOS.md      # Build, CoreAudio sandbox, & .driver installation on macOS 12+
+│   ├── PLATFORM_WINDOWS.md    # Building & signing ASIO + WDM/WaveRT drivers on Windows 10
+│   └── DEVELOPMENT_PLAN.md    # Current module status, roadmap, & testing checklist
+├── include/dvs/               # C++17 core engine headers
 ├── src/
-│   ├── core/                  # Implementasi socket, PTPv2, SAP/SDP, RTP, SHM, engine
-│   └── cli/                   # CLI daemon & router (rencana)
+│   ├── core/                  # Socket, PTPv2, SAP/SDP, RTP, SHM, and engine implementations
+│   └── cli/                   # CLI daemon & router (planned)
 ├── drivers/
-│   ├── macos_hal/             # CoreAudio AudioServerPlugIn (rencana)
-│   └── windows/               # Windows ASIO & WDM WaveRT driver (rencana)
-└── tests/                     # Unit tests (rencana)
+│   ├── macos_hal/             # CoreAudio AudioServerPlugIn (planned)
+│   └── windows/               # Windows ASIO & WDM WaveRT drivers (planned)
+└── tests/                     # Unit tests (planned)
 ```
 
 ---
 
-## Status Pengembangan Saat Ini
+## Current Development Status
 
-Lihat detail lengkap di [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md).
+See full details in [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md).
 
-- **Sudah dibuat:**
+- **Already implemented:**
   - [CMakeLists.txt](CMakeLists.txt)
   - [include/dvs/types.hpp](include/dvs/types.hpp)
   - [include/dvs/net_socket.hpp](include/dvs/net_socket.hpp) & [src/core/net_socket.cpp](src/core/net_socket.cpp)
   - [include/dvs/ptp_clock.hpp](include/dvs/ptp_clock.hpp) & [src/core/ptp_clock.cpp](src/core/ptp_clock.cpp)
   - [include/dvs/sap_sdp.hpp](include/dvs/sap_sdp.hpp) & [src/core/sap_sdp.cpp](src/core/sap_sdp.cpp)
   - [include/dvs/rtp_audio.hpp](include/dvs/rtp_audio.hpp) & [src/core/rtp_audio.cpp](src/core/rtp_audio.cpp)
-  - [include/dvs/shm_bridge.hpp](include/dvs/shm_bridge.hpp) & [src/core/shm_bridge.cpp](src/core/shm_bridge.cpp) — SHM POSIX (macOS/Linux)
+  - [include/dvs/shm_bridge.hpp](include/dvs/shm_bridge.hpp) & [src/core/shm_bridge.cpp](src/core/shm_bridge.cpp) — POSIX SHM (macOS/Linux)
   - [include/dvs/aes67_engine.hpp](include/dvs/aes67_engine.hpp) & [src/core/aes67_engine.cpp](src/core/aes67_engine.cpp)
   - [src/cli/main.cpp](src/cli/main.cpp) — `opendvs interfaces | discover | run`
-  - [tests/test_aes67.cpp](tests/test_aes67.cpp) — assert checks PTP, SAP/SDP, RTP L16/L24, `JitterBuffer`, `ShmBridge`
+  - [tests/test_aes67.cpp](tests/test_aes67.cpp) — assertions for PTP, SAP/SDP, RTP L16/L24, `JitterBuffer`, `ShmBridge`
   - [`drivers/macos_hal/`](drivers/macos_hal/) — CoreAudio HAL plug-in + manual install script
   - [`apps/macos/main.swift`](apps/macos/main.swift) — SwiftUI control panel
 
-- **Build + test (macOS 12.7.6):** `cmake -S . -B build -DOPENDVS_BUILD_MACOS_DRIVER=ON`, `cmake --build build`, `ctest --test-dir build --output-on-failure` — 2/2 lulus; plugin build & audio I/O diuji in-process.
-- **Arsitektur:** build menghasilkan universal binary (`x86_64` + `arm64`) untuk driver, daemon, dan app UI. Di M Series, HAL plug-in **harus** punya slice `arm64` — proses driver-service milik `coreaudiod` di Apple Silicon hanya arm64, dan Rosetta tidak menerjemahkan dylib ke dalam proses arm64.
-- **Install HAL system-wide** perlu `sudo`: `sudo ./drivers/macos_hal/install_macos_driver.sh`. Setelah itu OpenDVS seharusnya muncul di Audio MIDI Setup; install/load aktual belum diverifikasi.
-- UI dibuild dengan `./apps/macos/build_app.sh`, lalu `open apps/macos/OpenDVS.app`.
+- **Build + test (macOS 12.7.6):** `cmake -S . -B build -DOPENDVS_BUILD_MACOS_DRIVER=ON`, `cmake --build build`, `ctest --test-dir build --output-on-failure` — 2/2 passed; plugin build & audio I/O tested in-process.
+- **Architecture:** builds produce universal binaries (`x86_64` + `arm64`) for the driver, daemon, and UI app. On Apple Silicon (M Series), the HAL plug-in **must** contain an `arm64` slice — `coreaudiod`'s driver-service process on Apple Silicon is arm64-only, and Rosetta does not translate dylibs into an arm64 process.
+- **System-wide HAL installation** requires `sudo`: `sudo ./drivers/macos_hal/install_macos_driver.sh`. Afterward OpenDVS should appear in Audio MIDI Setup; actual installation/loading has not yet been verified.
+- The UI is built with `./apps/macos/build_app.sh`, then `open apps/macos/OpenDVS.app`.
 
+- **Next stage (not yet implemented):**
+  - `drivers/windows/` — ASIO + WDM/WaveRT (requires Windows + WDK)
 
-- **Tahap berikutnya (belum dibuat):**
-  - `drivers/windows/` — ASIO + WDM/WaveRT (butuh Windows + WDK)
-
-> Terverifikasi di macOS 12.7.6 (AppleClang): build 0 warning, `ctest` 2/2 lulus, dan:
-> - TX 32 ch → 4 flow AES67 (`239.69.10.1`–`.4`), keempatnya ditemukan lewat SAP oleh `opendvs discover`.
-> - `--rx-follow` auto-subscribe stream AES67 pihak ketiga (uji dengan transmitter tiruan): route muncul, `rx` bertambah, `lost=0`.
-> - Driver HAL teruji in-process (`test_hal_plugin`); app SwiftUI ter-build dan berjalan.
+> Verified on macOS 12.7.6 (AppleClang): 0-warning build, `ctest` 2/2 passed, and:
+> - TX 32 ch → 4 AES67 flows (`239.69.10.1`–`.4`), all 4 discovered via SAP by `opendvs discover`.
+> - `--rx-follow` auto-subscribes to third-party AES67 streams (tested with a mock transmitter): route appears, `rx` increments, `lost=0`.
+> - HAL driver tested in-process (`test_hal_plugin`); SwiftUI app builds and launches.
 >
-> Belum terverifikasi: pemuatan driver oleh `coreaudiod` setelah install (butuh admin), dan uji nyata dengan Midas M32 / Dante Controller.
+> Not yet verified: driver loading by `coreaudiod` after installation (requires admin) and live testing with Midas M32 / Dante Controller.
 
 ---
 
-## Daftar Dokumentasi Penunjang
+## Supporting Documentation
 
-1. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Desain komponen & aliran data real-time.
-2. [docs/PROTOCOL_AES67.md](docs/PROTOCOL_AES67.md) — Detail paket jaringan AES67 & kompatibilitas Dante.
-3. [docs/MIDAS_M32_SETUP.md](docs/MIDAS_M32_SETUP.md) — Konfigurasi M32 Live, DN32-DANTE, Dante Controller, dan switch jaringan gereja.
-4. [docs/PLATFORM_MACOS.md](docs/PLATFORM_MACOS.md) — Pengembangan & instalasi CoreAudio HAL plugin pada macOS ≥ 12.
-5. [docs/PLATFORM_WINDOWS.md](docs/PLATFORM_WINDOWS.md) — Pengembangan & instalasi ASIO + WDM/WaveRT pada Windows 10.
-6. [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) — Tracker progres & panduan testing.
-
+1. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Component design & real-time data flow.
+2. [docs/PROTOCOL_AES67.md](docs/PROTOCOL_AES67.md) — AES67 network packet details & Dante compatibility.
+3. [docs/MIDAS_M32_SETUP.md](docs/MIDAS_M32_SETUP.md) — Configuring M32 Live, DN32-DANTE, Dante Controller, and the church network switch.
+4. [docs/PLATFORM_MACOS.md](docs/PLATFORM_MACOS.md) — CoreAudio HAL plugin development & installation on macOS ≥ 12.
+5. [docs/PLATFORM_WINDOWS.md](docs/PLATFORM_WINDOWS.md) — ASIO + WDM/WaveRT development & installation on Windows 10.
+6. [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) — Progress tracker & testing guide.

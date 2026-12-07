@@ -1,99 +1,99 @@
 # Changelog
 
-Semua perubahan penting pada proyek **OpenDVS** dicatat di dokumen ini.
+All notable changes to the **OpenDVS** project are documented in this file.
 
 ## [0.2.1] - 2026-12-07
 
 ### Fixed
-- `drivers/windows/wdm_wavert/` (`common.hpp`, `adapter.cpp`, `wavert.cpp`, `OpenDVS_WaveRT.inf`): Mengganti kernel timer `KeSetTimerEx` (~15.6 ms pada Windows 10 2004+ / 11 yang menyebabkan 750 vs 512 frame clamp / *periodic clicking*) ke `ExAllocateTimer(..., EX_TIMER_HIGH_RESOLUTION)` 1 ms, memperbaiki chunking `ProcessTick()` agar tidak membuang frame, serta menambahkan *pre-buffer priming* (`192` frame / 4 ms) dan `Reset()` pada `WdmAudioRing` TX/RX untuk menghilangkan klik nol-sampel.
-- `drivers/windows/wdm_wavert/OpenDVS_WaveRT.inf` & `drivers/windows/wdm_wavert/wavert.cpp`: Mendaftarkan interface kategori `KSCATEGORY_REALTIME` (`{EB115FFC-10C8-4964-831D-6DCB02E6F23F}`) serta `OpenDVS.OEM.AddReg` (`PKEY_AudioEndpoint_Association`, `PKEY_AudioEndpoint_Supports_EventDriven_Mode`, `PKEY_AudioEngine_OEMFormat` 48 kHz 32-bit stereo PCM) agar Windows Audio Engine membentuk `MixFormat`, volume endpoint, dan VU meter bar di Sound Control Panel (`mmsys.cpl`) tanpa error `AUDCLNT_E_UNSUPPORTED_FORMAT` (`0x88890008`).
-- `drivers/windows/asio/OpenDvsAsioDriver.cpp` & `tests/test_asio_driver.cpp`: Memperbaiki `timer_loop()` ASIO agar memakai `timeBeginPeriod(1)`, `THREAD_PRIORITY_TIME_CRITICAL`, dan `CreateWaitableTimerExW` (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`) untuk mencegah jitter pada buffer kecil DAW; memperbaiki re-attach `ShmBridge` saat daemon restart/ubah channel; serta mengamankan lifecycle `start()` / `disposeBuffers()` / validasi `createBuffers()`.
-- `include/dvs/aes67_engine.hpp`, `src/core/aes67_engine.cpp`, & `tests/test_aes67.cpp`: Memperbaiki perhitungan timestamp RTP TX (`Aes67Engine::next_tx_timestamp`) agar naik presisi sebesar `+frames` (48 sampel) per paket serta memakai `CreateWaitableTimerExW` (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`) di `io_loop()` Windows — menghilangkan jeda ~48 sampel nol berulang dan packet drop pada `JitterBuffer` penerima akibat *scheduler wakeup jitter* Windows.
-- `src/core/wasapi_bridge.cpp`: Menambahkan *pre-buffer priming* (`10 ms + 1` sampel) pada `FloatRing` TX agar `tx_ring` tidak menyentuh kosong setiap batas kuantum 10 ms WASAPI shared mode.
-- `drivers/macos_hal/OpenDVSPlugIn.cpp`: Menyimpan channel count terakhir yang dinegosiasikan CoreAudio (`negotiatedInCh`/`negotiatedOutCh`), melakukan re-attach `ShmBridge` saat `StartIO`, melakukan remapping frame antar-channel bila jumlah channel SHM daemon berbeda dari format CoreAudio yang di-cache (mencegah *stride corruption* dan noise/clipping saat memakai `2x2` di atas cache `16ch`), serta men-zero-fill buffer penuh ketika SHM belum aktif.
-- `include/dvs/wasapi_bridge.hpp`, `src/core/wasapi_bridge.cpp`, & `src/core/aes67_engine.cpp`: Mencegah *double-capture* `+6 dB` (clipping) ketika `WASAPI In Loopback` menangkap perangkat `OpenDVS Virtual Audio` bersamaan dengan `WDM WaveRT`, serta menonaktifkan `WASAPI Out` otomatis dengan pesan diagnostik bila endpoint-nya sama persis dengan `WASAPI In Loopback` (mencegah positive feedback loop RX→TX).
-- Memindahkan `#include "dvs/wdm_ioctl.hpp"` dan helper Q31 di `src/core/wdm_bridge.cpp` ke dalam `#ifdef _WIN32` agar build macOS tidak gagal mencari `<windows.h>`.
-- Membungkus `WasapiBridge::Impl* impl_` di `include/dvs/wasapi_bridge.hpp` dan `src/core/wasapi_bridge.cpp` dengan `#ifdef _WIN32` untuk menghilangkan compiler warning `-Wunused-private-field` di macOS.
+- `drivers/windows/wdm_wavert/` (`common.hpp`, `adapter.cpp`, `wavert.cpp`, `OpenDVS_WaveRT.inf`): Replaced kernel timer `KeSetTimerEx` (~15.6 ms on Windows 10 2004+ / 11 causing 750 vs 512 frame clamping / periodic clicking) with 1 ms `ExAllocateTimer(..., EX_TIMER_HIGH_RESOLUTION)`, fixed `ProcessTick()` chunking so frames are not dropped, and added pre-buffer priming (`192` frames / 4 ms) and `Reset()` on `WdmAudioRing` TX/RX to eliminate zero-sample clicks.
+- `drivers/windows/wdm_wavert/OpenDVS_WaveRT.inf` & `drivers/windows/wdm_wavert/wavert.cpp`: Registered the `KSCATEGORY_REALTIME` interface (`{EB115FFC-10C8-4964-831D-6DCB02E6F23F}`) and `OpenDVS.OEM.AddReg` (`PKEY_AudioEndpoint_Association`, `PKEY_AudioEndpoint_Supports_EventDriven_Mode`, `PKEY_AudioEngine_OEMFormat` 48 kHz 32-bit stereo PCM) so Windows Audio Engine builds `MixFormat`, endpoint volume controls, and the VU meter bar in Sound Control Panel (`mmsys.cpl`) without `AUDCLNT_E_UNSUPPORTED_FORMAT` (`0x88890008`).
+- `drivers/windows/asio/OpenDvsAsioDriver.cpp` & `tests/test_asio_driver.cpp`: Fixed ASIO `timer_loop()` to use `timeBeginPeriod(1)`, `THREAD_PRIORITY_TIME_CRITICAL`, and `CreateWaitableTimerExW` (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`) to prevent jitter on small DAW buffer sizes; fixed `ShmBridge` re-attach when the daemon restarts or changes channel count; and hardened `start()` / `disposeBuffers()` lifecycle and `createBuffers()` validation.
+- `include/dvs/aes67_engine.hpp`, `src/core/aes67_engine.cpp`, & `tests/test_aes67.cpp`: Fixed TX RTP timestamp calculation (`Aes67Engine::next_tx_timestamp`) to increment accurately by `+frames` (48 samples) per packet and used `CreateWaitableTimerExW` (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`) in Windows `io_loop()` — eliminating recurring ~48-sample zero gaps and packet drops in the receiver `JitterBuffer` caused by Windows scheduler wakeup jitter.
+- `src/core/wasapi_bridge.cpp`: Added pre-buffer priming (`10 ms + 1` samples) on `FloatRing` TX so `tx_ring` does not hit empty on every 10 ms WASAPI shared-mode quantum boundary.
+- `drivers/macos_hal/OpenDVSPlugIn.cpp`: Stored the last CoreAudio-negotiated channel count (`negotiatedInCh`/`negotiatedOutCh`), re-attached `ShmBridge` in `StartIO`, remapped frames across channels when the daemon SHM channel count differs from CoreAudio's cached format (preventing stride corruption and noise/clipping when using `2x2` over a cached `16ch` stream), and zero-filled the full buffer when SHM is inactive.
+- `include/dvs/wasapi_bridge.hpp`, `src/core/wasapi_bridge.cpp`, & `src/core/aes67_engine.cpp`: Prevented `+6 dB` double-capture (clipping) when `WASAPI In Loopback` captures the `OpenDVS Virtual Audio` device alongside `WDM WaveRT`, and automatically disabled `WASAPI Out` with a diagnostic message when its endpoint matches `WASAPI In Loopback` (preventing an RX→TX positive feedback loop).
+- Moved `#include "dvs/wdm_ioctl.hpp"` and Q31 helpers in `src/core/wdm_bridge.cpp` inside `#ifdef _WIN32` so macOS builds do not fail looking for `<windows.h>`.
+- Wrapped `WasapiBridge::Impl* impl_` in `include/dvs/wasapi_bridge.hpp` and `src/core/wasapi_bridge.cpp` with `#ifdef _WIN32` to eliminate the `-Wunused-private-field` compiler warning on macOS.
 
 ## [0.2.0] - 2026-12-07
 
 ### Added
 - **Windows ASIO Driver (`OpenDVS_ASIO.dll`):**
-  - `drivers/windows/asio/OpenDvsAsioDriver.cpp`, `OpenDVSAsio.def`, `register_asio.cmd`, `unregister_asio.cmd`, dan `drivers/windows/CMakeLists.txt`: Driver ASIO 64-bit in-process COM yang menjembatani DAW Windows ke `ShmBridge` (`OpenDVSShmV1`), mendukung multi-channel `Int32LSB` hingga 64 channel TX/RX.
+  - `drivers/windows/asio/OpenDvsAsioDriver.cpp`, `OpenDVSAsio.def`, `register_asio.cmd`, `unregister_asio.cmd`, and `drivers/windows/CMakeLists.txt`: 64-bit in-process COM ASIO driver bridging Windows DAWs to `ShmBridge` (`OpenDVSShmV1`), supporting multi-channel `Int32LSB` up to 64 TX/RX channels.
 - **Windows WDM WaveRT Virtual Audio Driver (`OpenDVS_WaveRT.sys`):**
-  - `include/dvs/wdm_ioctl.hpp`, `include/dvs/wdm_bridge.hpp`, `src/core/wdm_bridge.cpp`: Kontrak IOCTL Q31 (`\\.\OpenDVSWaveRT`, `IOCTL_OPENDVS_GET_STATUS`, `IOCTL_OPENDVS_EXCHANGE_AUDIO`) dan `WdmBridge` user-space yang terintegrasi ke `Aes67Engine`.
-  - `drivers/windows/wdm_wavert/` (`adapter.cpp`, `topology.cpp`, `wavert.cpp`, `common.hpp`, `OpenDVS_WaveRT.inf`, `OpenDVS_WaveRT.vcxproj`, `build_wdm.cmd`, `sign_and_install_wdm.cmd`): PortCls WaveRT miniport driver untuk Windows 10/11 (`Speakers` playback & `Line` capture 48 kHz 16-bit / 32-bit PCM).
+  - `include/dvs/wdm_ioctl.hpp`, `include/dvs/wdm_bridge.hpp`, `src/core/wdm_bridge.cpp`: Q31 IOCTL contract (`\\.\OpenDVSWaveRT`, `IOCTL_OPENDVS_GET_STATUS`, `IOCTL_OPENDVS_EXCHANGE_AUDIO`) and user-space `WdmBridge` integrated into `Aes67Engine`.
+  - `drivers/windows/wdm_wavert/` (`adapter.cpp`, `topology.cpp`, `wavert.cpp`, `common.hpp`, `OpenDVS_WaveRT.inf`, `OpenDVS_WaveRT.vcxproj`, `build_wdm.cmd`, `sign_and_install_wdm.cmd`): PortCls WaveRT miniport driver for Windows 10/11 (`Speakers` playback & `Line` capture at 48 kHz 16-bit / 32-bit PCM).
 - **Windows WASAPI Bridge (Shared Mode & Loopback):**
-  - `include/dvs/wasapi_bridge.hpp` & `src/core/wasapi_bridge.cpp`: `WasapiBridge` untuk enumerasi endpoint Windows WASAPI (`IMMDeviceEnumerator`), capture mikrofon/line-in (`IAudioCaptureClient`), desktop playback loopback (`AUDCLNT_STREAMFLAGS_LOOPBACK`), dan playback (`IAudioRenderClient`) dengan konversi format/rate otomatis (`AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`).
+  - `include/dvs/wasapi_bridge.hpp` & `src/core/wasapi_bridge.cpp`: `WasapiBridge` for enumerating Windows WASAPI endpoints (`IMMDeviceEnumerator`), microphone/line-in capture (`IAudioCaptureClient`), desktop playback loopback (`AUDCLNT_STREAMFLAGS_LOOPBACK`), and playback (`IAudioRenderClient`) with automatic format/rate conversion (`AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`).
 - **CLI & PTPv2 Leader Fallback (`--ptp-leader`):**
-  - `src/cli/main.cpp`: Subcommand `opendvs wasapi-list` serta opsi `opendvs run`: `--ptp-leader` (mengaktifkan `ptp_leader_fallback` agar OpenDVS menjadi PTPv2 Grandmaster jika belum ada clock Dante di LAN), `--wasapi-in <dev>`, `--wasapi-loopback [dev]`, dan `--wasapi-out <dev>`.
-- **Control Panel Windows & macOS Feature Parity:**
-  - `apps/windows/main.cpp` (`OpenDVSControl.exe`): UI Win32 dark mode yang menyamai desain aplikasi macOS (`#1A1C1F` / `#2E3033` card layout, header bar `RUNNING`/`STOPPED`, custom rounded toggle switch, badge PTP `LOCKED`/`LEADER`/`FREE`, pilihan NIC + Refresh, **Device name** (`--name`), TX/RX, latensi, **Tone ch**, `--rx-follow`, **PTP Leader fallback** (`--ptp-leader`), dropdown **WASAPI In (TX)** / **WASAPI Out (RX)**, serta auto-save & restore konfigurasi + posisi jendela di `%APPDATA%\OpenDVS\config.ini`).
-  - `apps/macos/main.swift` & `apps/macos/build_app.sh` (`OpenDVS.app`): Menambahkan toggle **PTP Leader fallback** (`--ptp-leader`), kontrol **Tone channel** (`--tone-ch`), badge status PTP (`LOCKED` / `LEADER` / `free`), tampilan diagnostik `RX skip:`, input `Device name`, auto-save & restore konfigurasi (`UserDefaults` + `frameAutosaveName`), serta build Universal Binary (`x86_64;arm64`).
+  - `src/cli/main.cpp`: Added `opendvs wasapi-list` subcommand and `opendvs run` options: `--ptp-leader` (enables `ptp_leader_fallback` so OpenDVS becomes PTPv2 Grandmaster if no Dante clock is present on the LAN), `--wasapi-in <dev>`, `--wasapi-loopback [dev]`, and `--wasapi-out <dev>`.
+- **Windows & macOS Control Panel Feature Parity:**
+  - `apps/windows/main.cpp` (`OpenDVSControl.exe`): Win32 dark-mode UI matching the macOS app design (`#1A1C1F` / `#2E3033` card layout, `RUNNING`/`STOPPED` header bar, custom rounded toggle switches, PTP `LOCKED`/`LEADER`/`FREE` badge, NIC selector + Refresh, **Device name** (`--name`), TX/RX, latency, **Tone ch**, `--rx-follow`, **PTP Leader fallback** (`--ptp-leader`), **WASAPI In (TX)** / **WASAPI Out (RX)** dropdowns, plus auto-save & restore of settings and window position in `%APPDATA%\OpenDVS\config.ini`).
+  - `apps/macos/main.swift` & `apps/macos/build_app.sh` (`OpenDVS.app`): Added **PTP Leader fallback** (`--ptp-leader`) toggle, **Tone channel** (`--tone-ch`) control, PTP status badge (`LOCKED` / `LEADER` / `free`), `RX skip:` diagnostics display, `Device name` input, auto-save & restore of settings (`UserDefaults` + `frameAutosaveName`), and Universal Binary build (`x86_64;arm64`).
 - **Windows Automated Installer (`dist/OpenDVS-Setup.exe`):**
-  - `installer/windows/` (`build_installer.cmd`, `wdm_setup.cpp`, `installer_ui.cpp`, `setup_sfx.cpp`, `setup_sfx.rc`, `requireAdmin.manifest`, `install_wdm.cmd`, `uninstall.cmd`): Build system & self-extracting installer ber-UAC yang menginstal `OpenDVS_ASIO.dll` (`regsvr32`), `OpenDVS_WaveRT.sys` (`pnputil` + SetupAPI root node), sertifikat Test Signing lokal, `opendvs.exe`, dan `OpenDVSControl.exe` ke `C:\Program Files\OpenDVS` serta Start Menu shortcut.
+  - `installer/windows/` (`build_installer.cmd`, `wdm_setup.cpp`, `installer_ui.cpp`, `setup_sfx.cpp`, `setup_sfx.rc`, `requireAdmin.manifest`, `install_wdm.cmd`, `uninstall.cmd`): Build system & UAC-elevated self-extracting installer that installs `OpenDVS_ASIO.dll` (`regsvr32`), `OpenDVS_WaveRT.sys` (`pnputil` + SetupAPI root node), local Test Signing certificate, `opendvs.exe`, and `OpenDVSControl.exe` into `C:\Program Files\OpenDVS` along with a Start Menu shortcut.
 - **Unit & Contract Tests:**
-  - `tests/test_aes67.cpp` (menambahkan `test_ptp_leader_fallback` + uji SDP custom device name).
-  - `tests/test_asio_driver.cpp`, `tests/test_wdm_contract.cpp`, dan `tests/test_wasapi_bridge.cpp`.
+  - `tests/test_aes67.cpp` (added `test_ptp_leader_fallback` + custom SDP device name tests).
+  - `tests/test_asio_driver.cpp`, `tests/test_wdm_contract.cpp`, and `tests/test_wasapi_bridge.cpp`.
 
 ### Changed
 - `include/dvs/aes67_engine.hpp`, `src/core/aes67_engine.cpp`, `src/cli/main.cpp`, `src/core/rtp_audio.cpp`, & `tests/test_aes67.cpp`:
-  - Menggunakan prefix multicast TX default per-host (`Aes67Engine::default_tx_multicast_prefix` -> `239.69.<host-octet>.1, .2, ...`) agar sesi OpenDVS Windows dan macOS tidak bertabrakan pada alamat `239.69.10.1:5004`.
-  - Menonaktifkan multicast loopback TX (`set_multicast_loop(false)`), memfilter paket SSRC TX lokal di `rx_loop()`, mengunci `RxRouteState` pada SSRC aktif per rute, serta memperbaiki `track_rx_sequence()` dan `JitterBuffer::push_packet()` agar paket out-of-order / duplikat / jump tidak memicu wraparound `uint16_t` (~35 juta/detik) pada counter `lost=`.
-  - Memperbaiki urutan deteksi status PTP di CLI `cmd_run` agar mode `LEADER` tampil sebagai `ptp=LEADER` alih-alih `LOCKED`.
-- `CMakeLists.txt`: Menambahkan `OPENDVS_STATIC_RUNTIME` (`/MT` secara default untuk distribusi Windows portabel tanpa ketergantungan `VCRUNTIME140.dll`), target `OpenDVSControl`, `opendvs_wdm_setup`, `opendvs_setup_ui`, linking `ole32 avrt uuid` pada MSVC, serta registrasi `test_wdm_contract` dan `test_wasapi_bridge`.
-- `include/dvs/shm_bridge.hpp` & `src/core/shm_bridge.cpp`: Menambahkan opsi namespace `Global\` (`bool global = false`) untuk akses shared-memory lintas sesi di Windows.
-- `include/dvs/types.hpp`, `include/dvs/aes67_engine.hpp`, & `src/core/aes67_engine.cpp`: Mengintegrasikan `WdmBridge` dan `WasapiBridge` secara paralel bersama `ShmBridge` (ASIO) dalam loop `tx_tick` dan `rx_tick`.
-- `.gitignore` & `build_windows.cmd`: Menambahkan pengecualian output build Windows (`build-win-msvc/`, `dist/`, `drivers/windows/wdm_wavert/out/`, `*.zip`, `*.res`, `*.aps`) dan skrip build MSVC otomatis.
+  - Used per-host default TX multicast prefix (`Aes67Engine::default_tx_multicast_prefix` -> `239.69.<host-octet>.1, .2, ...`) so Windows and macOS OpenDVS sessions do not collide on `239.69.10.1:5004`.
+  - Disabled TX multicast loopback (`set_multicast_loop(false)`), filtered local TX SSRC packets in `rx_loop()`, locked `RxRouteState` to the active SSRC per route, and fixed `track_rx_sequence()` and `JitterBuffer::push_packet()` so out-of-order / duplicate / jumped packets do not trigger `uint16_t` wraparound (~35 million/sec) on the `lost=` counter.
+  - Fixed PTP status detection order in CLI `cmd_run` so `LEADER` mode displays as `ptp=LEADER` instead of `LOCKED`.
+- `CMakeLists.txt`: Added `OPENDVS_STATIC_RUNTIME` (`/MT` by default for portable Windows distribution without `VCRUNTIME140.dll` dependency), targets `OpenDVSControl`, `opendvs_wdm_setup`, `opendvs_setup_ui`, linking `ole32 avrt uuid` on MSVC, and registering `test_wdm_contract` and `test_wasapi_bridge`.
+- `include/dvs/shm_bridge.hpp` & `src/core/shm_bridge.cpp`: Added `Global\` namespace option (`bool global = false`) for cross-session shared-memory access on Windows.
+- `include/dvs/types.hpp`, `include/dvs/aes67_engine.hpp`, & `src/core/aes67_engine.cpp`: Integrated `WdmBridge` and `WasapiBridge` in parallel alongside `ShmBridge` (ASIO) in the `tx_tick` and `rx_tick` loops.
+- `.gitignore` & `build_windows.cmd`: Added ignores for Windows build outputs (`build-win-msvc/`, `dist/`, `drivers/windows/wdm_wavert/out/`, `*.zip`, `*.res`, `*.aps`) and automated MSVC build script.
 
 ### Fixed
-- Menghapus blok `[SignatureAttributes]` / `DRMLevel=1300` dari `drivers/windows/wdm_wavert/OpenDVS_WaveRT.inf` serta menyesuaikan discrete `KSDATARANGE_AUDIO` 16-bit/32-bit 48 kHz & `DataRangeIntersection` di `wavert.cpp` untuk driver *test-signed*.
+- Removed `[SignatureAttributes]` / `DRMLevel=1300` block from `drivers/windows/wdm_wavert/OpenDVS_WaveRT.inf` and adjusted discrete 16-bit/32-bit 48 kHz `KSDATARANGE_AUDIO` and `DataRangeIntersection` in `wavert.cpp` for test-signed drivers.
 
 ## [0.1.1] - 2026-12-06
 
 ### Added
-- **Universal Binary macOS (`x86_64;arm64`):**
-  - `CMakeLists.txt` kini mengatur `CMAKE_OSX_ARCHITECTURES="x86_64;arm64"` secara default pada macOS agar HAL plug-in (`OpenDVS.driver`) memiliki slice `arm64` yang dibutuhkan proses driver-service `coreaudiod` di Apple Silicon sekaligus slice `x86_64` untuk Intel Mac.
-  - `apps/macos/build_app.sh` otomatis mendeteksi arsitektur dari binary `opendvs` via `lipo -archs`, mengkompilasi slice SwiftUI untuk setiap arsitektur, lalu menggabungkannya dengan `lipo -create`.
-- **Konfigurasi Device Name di SwiftUI App:**
-  - `apps/macos/main.swift` menambahkan input `Device name` (default `"OpenDVS-Church"`) pada bagian Device yang diteruskan melalui flag `--name` saat menjalankan `opendvs run`, sehingga nama pengirim di Dante Controller bisa disesuaikan langsung dari UI.
+- **macOS Universal Binary (`x86_64;arm64`):**
+  - `CMakeLists.txt` now sets `CMAKE_OSX_ARCHITECTURES="x86_64;arm64"` by default on macOS so the HAL plug-in (`OpenDVS.driver`) includes the `arm64` slice required by `coreaudiod`'s driver-service process on Apple Silicon as well as the `x86_64` slice for Intel Macs.
+  - `apps/macos/build_app.sh` automatically detects architectures from the `opendvs` binary via `lipo -archs`, compiles SwiftUI slices for each architecture, and merges them using `lipo -create`.
+- **Device Name Configuration in SwiftUI App:**
+  - `apps/macos/main.swift` adds a `Device name` input (default `"OpenDVS-Church"`) in the Device section passed via `--name` when launching `opendvs run`, allowing the sender name in Dante Controller to be customized directly from the UI.
 - **Test Coverage:**
-  - `tests/test_aes67.cpp` menambahkan pengujian roundtrip nama session/device kustom (`"My Studio DVS"`) pada `SapSdpManager::build_sdp` dan `parse_sdp`.
-- **RX auto-follow diagnostics:** `Aes67Engine::rx_follow_notes()` dan CLI `RX skip:` kini menjelaskan alasan SAP flow tidak bisa di-subscribe (jumlah channel, sample rate, kapasitas RX, atau kegagalan join multicast).
+  - `tests/test_aes67.cpp` adds custom session/device name roundtrip tests (`"My Studio DVS"`) for `SapSdpManager::build_sdp` and `parse_sdp`.
+- **RX auto-follow diagnostics:** `Aes67Engine::rx_follow_notes()` and CLI `RX skip:` now report why a SAP flow cannot be subscribed (channel count, sample rate, RX capacity, or multicast join failure).
 
 ### Changed
-- `README.md` diperbarui untuk menjelaskan build universal binary (`x86_64` + `arm64`), alasan kebutuhan slice `arm64` di Apple Silicon, serta penyederhanaan perintah `install_macos_driver.sh` dan `build_app.sh`.
-- UI device name diteruskan ke `opendvs run --name`; custom sender name terverifikasi muncul di pengumuman SAP/SDP lewat `opendvs discover`.
+- Updated `README.md` to document Universal Binary builds (`x86_64` + `arm64`), why the `arm64` slice is required on Apple Silicon, and simplified `install_macos_driver.sh` / `build_app.sh` instructions.
+- UI device name is passed to `opendvs run --name`; custom sender name verified appearing in SAP/SDP announcements via `opendvs discover`.
 
 ## [0.1.0] - 2026-12-06
 
 ### Added
 - **Core AES67 Engine (`opendvs_core`, C++17 / CMake):**
-  - `net_socket`: Abstraksi UDP multicast, QoS DSCP (`EF 46`), dan enumerasi interface jaringan (macOS/POSIX & Windows Winsock2).
-  - `ptp_clock`: Sinkronisasi IEEE 1588-2008 PTPv2 (Domain `0`) dengan dukungan one-step & two-step (`Sync` + `Follow_Up`), filter servo PI, konversi timestamp PTP → RTP, dan opsi leader fallback.
-  - `sap_sdp`: Announcer & listener SAP (`239.255.255.255:9875`) serta parser/builder SDP AES67 (`L24`/`L16`, `a=ts-refclk`, label channel) yang kompatibel dengan Dante Controller (muncul sebagai transmitter AES67 biru).
-  - `rtp_audio`: Codec RTP L16/L24/L32 dan `JitterBuffer` berbasis RTP timestamp dengan opsi target latensi `4 ms`, `6 ms`, atau `10 ms`.
-  - `shm_bridge`: Ring buffer *lock-free* lintas proses (`shm_open` + `fchmod 0666` pada POSIX/macOS agar kompatibel dengan sandbox `coreaudiod`, serta `CreateFileMappingA`/`MapViewOfFile` pada Windows).
-  - `aes67_engine`: Thread pacing `1 ms` (termasuk `timeBeginPeriod(1)` di Windows), pemecahan TX otomatis menjadi flow maks. 8 channel untuk kompatibilitas Audinate Brooklyn II (`plan_tx_flows`), mode `--rx-follow`, dan generator test tone 1 kHz.
+  - `net_socket`: UDP multicast abstraction, DSCP QoS (`EF 46`), and network interface enumeration (macOS/POSIX & Windows Winsock2).
+  - `ptp_clock`: IEEE 1588-2008 PTPv2 synchronization (Domain `0`) supporting one-step & two-step (`Sync` + `Follow_Up`), PI servo filter, PTP → RTP timestamp conversion, and optional leader fallback.
+  - `sap_sdp`: SAP announcer & listener (`239.255.255.255:9875`) and AES67 SDP parser/builder (`L24`/`L16`, `a=ts-refclk`, channel labels) compatible with Dante Controller (appears as a blue AES67 transmitter).
+  - `rtp_audio`: L16/L24/L32 RTP codec and RTP-timestamp-based `JitterBuffer` with selectable `4 ms`, `6 ms`, or `10 ms` target latency.
+  - `shm_bridge`: Cross-process lock-free ring buffer (`shm_open` + `fchmod 0666` on POSIX/macOS for `coreaudiod` sandbox compatibility, and `CreateFileMappingA`/`MapViewOfFile` on Windows).
+  - `aes67_engine`: `1 ms` pacing threads (including `timeBeginPeriod(1)` on Windows), automatic TX splitting into max 8-channel flows for Audinate Brooklyn II compatibility (`plan_tx_flows`), `--rx-follow` mode, and 1 kHz test tone generator.
 - **CLI Daemon (`opendvs`):**
-  - Subcommand `interfaces`, `discover`, dan `run` (`--iface`, `--tx`, `--rx`, `--latency`, `--rate`, `--name`, `--tone`, `--tx-flow`, `--rx-route`, `--rx-follow`, `--seconds`).
+  - `interfaces`, `discover`, and `run` subcommands (`--iface`, `--tx`, `--rx`, `--latency`, `--rate`, `--name`, `--tone`, `--tx-flow`, `--rx-route`, `--rx-follow`, `--seconds`).
 - **macOS CoreAudio HAL Driver (`OpenDVS.driver`, macOS ≥ 12):**
-  - `drivers/macos_hal/OpenDVSPlugIn.cpp`, `Info.plist`, `install_macos_driver.sh`, dan `verify_macos_driver.sh`.
+  - `drivers/macos_hal/OpenDVSPlugIn.cpp`, `Info.plist`, `install_macos_driver.sh`, and `verify_macos_driver.sh`.
 - **macOS SwiftUI Control App (`OpenDVS.app`):**
-  - `apps/macos/main.swift`, `build_app.sh`, dan `OpenDVS.app/Contents/Info.plist`.
+  - `apps/macos/main.swift`, `build_app.sh`, and `OpenDVS.app/Contents/Info.plist`.
 - **Unit & Integration Tests:**
   - `tests/test_aes67.cpp` (PTPv2, SAP/SDP, RTP L16/L24, `JitterBuffer`, `ShmBridge`, `plan_tx_flows`).
-  - `tests/test_hal_plugin.cpp` (pengujian in-process `AudioServerPlugIn` beserta jalur audio TX/RX lewat `ShmBridge`).
-- **Dokumentasi & Git Setup:**
-  - `README.md`, `docs/ARCHITECTURE.md`, `docs/PROTOCOL_AES67.md`, `docs/MIDAS_M32_SETUP.md`, `docs/PLATFORM_MACOS.md`, `docs/PLATFORM_WINDOWS.md`, `docs/DEVELOPMENT_PLAN.md`, dan `.gitignore`.
+  - `tests/test_hal_plugin.cpp` (in-process `AudioServerPlugIn` tests including TX/RX audio paths over `ShmBridge`).
+- **Documentation & Git Setup:**
+  - `README.md`, `docs/ARCHITECTURE.md`, `docs/PROTOCOL_AES67.md`, `docs/MIDAS_M32_SETUP.md`, `docs/PLATFORM_MACOS.md`, `docs/PLATFORM_WINDOWS.md`, `docs/DEVELOPMENT_PLAN.md`, and `.gitignore`.
 
 ### Fixed
-- Memperbaiki `QueryInterfaceImpl` di `drivers/macos_hal/OpenDVSPlugIn.cpp` agar mengembalikan double pointer `AudioServerPlugInDriverRef` (`&gInterface`) bukan `&gDriverInterface`, yang sebelumnya menyebabkan crash `SIGSEGV` di `0x20` pada `Core-Audio-Driver-Service` saat `Initialize`.
-- Menambahkan properti CoreAudio `kAudioPlugInPropertyDeviceList`, `kAudioPlugInPropertyTranslateUIDToDevice`, `kAudioDevicePropertyIsHidden`, `kAudioDevicePropertyPreferredChannelsForStereo`, dan `kAudioObjectPropertyControlList`, serta `thread_local` pada `string_desc` di `OpenDVSPlugIn.cpp`.
-- Memperbarui `tests/test_hal_plugin.cpp` agar memverifikasi `QueryInterface` mengembalikan `ref` dan memanggil `Initialize` melalui pointer tersebut.
-- Memisahkan field `win_handle_` (`_WIN32`) dan `fd_` (POSIX) di `include/dvs/shm_bridge.hpp` untuk menghilangkan warning `-Wunused-private-field` saat build di macOS.
+- Fixed `QueryInterfaceImpl` in `drivers/macos_hal/OpenDVSPlugIn.cpp` to return a double pointer `AudioServerPlugInDriverRef` (`&gInterface`) instead of `&gDriverInterface`, which previously caused a `SIGSEGV` crash at `0x20` in `Core-Audio-Driver-Service` during `Initialize`.
+- Added CoreAudio properties `kAudioPlugInPropertyDeviceList`, `kAudioPlugInPropertyTranslateUIDToDevice`, `kAudioDevicePropertyIsHidden`, `kAudioDevicePropertyPreferredChannelsForStereo`, and `kAudioObjectPropertyControlList`, plus `thread_local` on `string_desc` in `OpenDVSPlugIn.cpp`.
+- Updated `tests/test_hal_plugin.cpp` to verify that `QueryInterface` returns `ref` and calls `Initialize` through that pointer.
+- Separated `win_handle_` (`_WIN32`) and `fd_` (POSIX) fields in `include/dvs/shm_bridge.hpp` to eliminate the `-Wunused-private-field` warning when building on macOS.
 
 ### Known Gaps / Planned
-- Driver Windows 10 (`drivers/windows/asio/` dan `drivers/windows/wdm_wavert/`) belum dibuat dan baru terdokumentasi di `docs/PLATFORM_WINDOWS.md`.
-- Adaptasi Linux (`AF_PACKET` di `net_socket.cpp` dan bridge JACK/PipeWire) belum dibuat.
-- Uji lapangan langsung dengan hardware Midas M32 Live + Klark Teknik DN32-DANTE belum dilakukan.
+- Windows 10 drivers (`drivers/windows/asio/` and `drivers/windows/wdm_wavert/`) were not yet created and were only documented in `docs/PLATFORM_WINDOWS.md`.
+- Linux adaptation (`AF_PACKET` in `net_socket.cpp` and JACK/PipeWire bridge) has not been created yet.
+- Live field testing with Midas M32 Live + Klark Teknik DN32-DANTE hardware has not yet been performed.

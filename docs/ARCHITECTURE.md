@@ -1,10 +1,10 @@
-# Arsitektur Sistem OpenDVS
+# OpenDVS System Architecture
 
-Dokumen ini menjelaskan arsitektur lintas platform (**macOS ≥ 12** dan **Windows 10**) untuk OpenDVS agar engine jaringan AES67 ditulis satu kali dalam **C++17** sementara lapisan driver audio mengikuti API native masing-masing sistem operasi.
+This document describes the cross-platform architecture (**macOS ≥ 12** and **Windows 10**) for OpenDVS so that the AES67 networking engine is written once in **C++17** while the audio driver layer follows each operating system's native audio API.
 
 ---
 
-## 1. Gambaran Umum Lapisan (Layered Architecture)
+## 1. Layered Architecture Overview
 
 ```text
 +-------------------------------------------------------------------------+
@@ -41,57 +41,56 @@ Dokumen ini menjelaskan arsitektur lintas platform (**macOS ≥ 12** dan **Windo
 
 ---
 
-## 2. Alasan Pemisahan Driver OS vs Engine Jaringan
+## 2. Why OS Drivers and the Network Engine Are Separated
 
-1. **Real-Time Safety di Audio Callback:**
-   Callback audio OS (`DoIOOperation` di CoreAudio, `bufferSwitch` di ASIO, DPC/DMA di WaveRT) **tidak boleh** melakukan alokasi memori, lock mutex berat, atau system call socket jaringan secara langsung.
-2. **Keamanan & Sandbox OS:**
-   - Di macOS 12+, `coreaudiod` berjalan di dalam sandbox (`com.apple.audio.coreaudiod.sb`) sebagai user `_coreaudiod`. Akses socket multicast/PTPv2 dari dalam HAL plugin rawan terhalang sandbox atau memengaruhi stabilitas seluruh audio sistem macOS.
-   - Di Windows 10, driver kernel WDM `.sys` tidak mudah memakai Winsock user-space secara langsung.
-   Dengan memisahkan **driver audio** dan **daemon jaringan** lewat **Shared Memory Ring Buffer (`ShmBridge`)**, driver hanya melakukan copy memori deterministik (mikrodetik), sedangkan thread jaringan berjalan di proses daemon.
+1. **Real-Time Safety in Audio Callbacks:**
+   OS audio callbacks (`DoIOOperation` in CoreAudio, `bufferSwitch` in ASIO, DPC/DMA in WaveRT) **must never** perform memory allocations, acquire heavy mutexes, or execute network socket system calls directly.
+2. **OS Security & Sandboxing:**
+   - On macOS 12+, `coreaudiod` runs inside a sandbox (`com.apple.audio.coreaudiod.sb`) as user `_coreaudiod`. Opening multicast/PTPv2 sockets inside a HAL plugin risks sandbox blocks or destabilizing system-wide macOS audio.
+   - On Windows 10, kernel-mode WDM `.sys` drivers cannot directly use user-space Winsock.
+   By decoupling the **audio driver** and the **network daemon** via a **Shared Memory Ring Buffer (`ShmBridge`)**, drivers perform deterministic microsecond memory copies while network threads run in the daemon process.
 
 ---
 
-## 3. Komponen Inti (`include/dvs/` & `src/core/`)
+## 3. Core Components (`include/dvs/` & `src/core/`)
 
-| Modul | Tanggung Jawab | Status |
+| Module | Responsibility | Status |
 | :--- | :--- | :--- |
-| `types.hpp` | Konstanta DVS (max 64 ch, 16 flow, 4/6/10 ms), struct konfigurasi `EngineConfig`, `TxFlowConfig`, `RxRouteConfig`, `Aes67StreamInfo`. | Selesai |
-| `net_socket` | Abstraksi UDP socket lintas platform (macOS POSIX & Windows Winsock2), `join_multicast`, `set_dscp`, timeout, dan `list_interfaces()`. | Selesai |
-| `ptp_clock` | Listener PTPv2 (`224.0.1.129` port `319`/`320`, Domain `0`), dukungan one-step & two-step (`Sync` + `Follow_Up`), PI servo alpha/beta filter, konversi `ptp_ns → rtp_timestamp`, serta optional leader fallback. | Selesai |
-| `sap_sdp` | Parser & generator paket SAP (`239.255.255.255:9875`) dan SDP AES67 (`L24/L16`, `a=ts-refclk`, `i=` label channel), cache stream remote, & auto-prune stream kedaluwarsa. | Selesai |
-| `rtp_audio` | Encoder/decoder header RTP + PCM float32 ↔ big-endian L16/L24/L32, serta `JitterBuffer` berbasis RTP timestamp dengan deteksi gap/underrun/overrun. | Selesai |
-| `shm_bridge` | Shared memory lock-free ring buffer antara driver audio OS dan daemon jaringan. | Selesai (POSIX) |
-| `aes67_engine` | Loop TX (1 ms pacing sinkron PTPv2 → RTP multicast `239.69.x.x`) dan loop RX (socket recv → unpack → `JitterBuffer` → `ShmBridge`). | Selesai |
+| `types.hpp` | DVS constants (max 64 ch, 16 flows, 4/6/10 ms) and configuration structs `EngineConfig`, `TxFlowConfig`, `RxRouteConfig`, `Aes67StreamInfo`. | Done |
+| `net_socket` | Cross-platform UDP socket abstraction (macOS POSIX & Windows Winsock2), `join_multicast`, `set_dscp`, timeouts, and `list_interfaces()`. | Done |
+| `ptp_clock` | PTPv2 listener (`224.0.1.129` ports `319`/`320`, Domain `0`), one-step & two-step (`Sync` + `Follow_Up`) support, alpha/beta PI servo filter, `ptp_ns → rtp_timestamp` conversion, and optional leader fallback. | Done |
+| `sap_sdp` | SAP packet (`239.255.255.255:9875`) & AES67 SDP parser/builder (`L24/L16`, `a=ts-refclk`, `i=` channel labels), remote stream cache, and expired stream auto-pruning. | Done |
+| `rtp_audio` | RTP header encoder/decoder + float32 ↔ big-endian L16/L24/L32 PCM, and RTP-timestamp-based `JitterBuffer` with gap/underrun/overrun detection. | Done |
+| `shm_bridge` | Lock-free shared-memory ring buffer between the OS audio driver and network daemon. | Planned |
+| `aes67_engine` | TX loop (PTPv2-synchronized 1 ms pacing → RTP multicast `239.69.x.x`) and RX loop (socket recv → unpack → `JitterBuffer` → `ShmBridge`). | Planned |
 
 ---
 
-## 4. Desain Shared Memory (`ShmBridge`)
+## 4. Shared Memory (`ShmBridge`) Design
 
-Agar kompatibel dengan `coreaudiod` sandbox di macOS dan Windows user/kernel bridge:
+Designed to comply with the macOS `coreaudiod` sandbox and Windows user/kernel bridges:
 
-- **Nama objek POSIX (macOS):** `"/OpenDVSShmV1"` (13 karakter, aman di bawah batas `PSHMNAMLEN` = 31 karakter di macOS; izin `fchmod(fd, 0666)` agar `_coreaudiod` dan user biasa sama-sama bisa membaca/menulis).
-- **Layout memori:**
-  1. **Header (`ShmHeader`):** Magic number, versi protokol SHM, `sample_rate`, `tx_channels`, `rx_channels`, `latency_ms`, atomic heartbeat daemon & driver, serta counter underrun/overrun.
-  2. **TX Ring Buffer (Driver → Engine → Jaringan):** Menampung audio yang diputar DAW ke output virtual soundcard. Indeks `write_frame` dan `read_frame` memakai `std::atomic<uint64_t>` dengan *memory ordering* `acquire/release`.
-  3. **RX Ring Buffer (Jaringan → Engine → Driver):** Menampung audio yang diterima dari jaringan (M32 Live) untuk dibaca sebagai input virtual soundcard di DAW.
-- **Format sampel di SHM:** `float32` interleaved (per frame = `N` channel), berukuran kapasitas ring sekitar 200 ms agar aman terhadap variasi *buffer size* DAW (64–2048 samples).
+- **POSIX Object Name (macOS):** `"/OpenDVSShmV1"` (13 characters, safely under the `PSHMNAMLEN` = 31 character limit on macOS; permissions `fchmod(fd, 0666)` so both `_coreaudiod` and standard users can read/write).
+- **Memory Layout:**
+  1. **Header (`ShmHeader`):** Magic number, SHM protocol version, `sample_rate`, `tx_channels`, `rx_channels`, `latency_ms`, atomic daemon & driver heartbeats, and underrun/overrun counters.
+  2. **TX Ring Buffer (Driver → Engine → Network):** Holds audio played by the DAW into the virtual soundcard output. `write_frame` and `read_frame` indices use `std::atomic<uint64_t>` with `acquire/release` memory ordering.
+  3. **RX Ring Buffer (Network → Engine → Driver):** Holds audio received from the network (M32 Live) to be read as virtual soundcard input in the DAW.
+- **SHM Sample Format:** Interleaved `float32` (1 frame = `N` channels), with a ring capacity of ~200 ms to safely absorb DAW buffer size variations (64–2048 samples).
 
 ---
 
-## 5. Aliran Data Audio
+## 5. Audio Data Flow
 
-### Arah TX (DAW / Aplikasi → Midas M32 Live)
-1. DAW menulis frame audio ke device virtual **OpenDVS** (CoreAudio / ASIO / WDM).
-2. Driver menyalin frame ke **TX Ring Buffer** di `ShmBridge`.
-3. Thread TX di `Aes67Engine` bangun tiap **1 ms** (48 samples @ 48 kHz) mengikuti jadwal clock `PtpClock`.
-4. Untuk setiap `TxFlowConfig` aktif (maks. 8 channel per flow), engine mengambil slice channel terkait, mengemas paket RTP **L24** dengan `rtp_timestamp = PtpClock::ptp_ns_to_rtp_timestamp(...)`, lalu mengirim ke multicast `239.69.10.x:5004` dengan DSCP `EF (46)`.
-5. `SapSdpManager` menyiarkan SDP flow tersebut ke `239.255.255.255:9875` sehingga muncul di **Dante Controller** (warna biru) dan diterima oleh **DN32-DANTE**.
+### TX Path (DAW / Application → Midas M32 Live)
+1. The DAW writes audio frames to the virtual **OpenDVS** device (CoreAudio / ASIO / WDM).
+2. The driver copies frames into the **TX Ring Buffer** in `ShmBridge`.
+3. The TX thread in `Aes67Engine` wakes every **1 ms** (48 samples @ 48 kHz) following the `PtpClock` schedule.
+4. For each active `TxFlowConfig` (max 8 channels per flow), the engine extracts the channel slice, packs an **L24** RTP packet with `rtp_timestamp = PtpClock::ptp_ns_to_rtp_timestamp(...)`, and sends it to multicast `239.69.10.x:5004` with DSCP `EF (46)`.
+5. `SapSdpManager` announces the flow's SDP to `239.255.255.255:9875` so it appears in **Dante Controller** (in blue) and can be subscribed by the **DN32-DANTE**.
 
-### Arah RX (Midas M32 Live → DAW / Aplikasi)
-1. DN32-DANTE (mode AES67) mengirim multicast flow ke `239.69.x.x:5004` dan mengumumkannya lewat SAP/SDP.
-2. `SapSdpManager` mendeteksi flow tersebut; pengguna memetakan flow → channel lokal OpenDVS via CLI/UI (`RxRouteConfig`).
-3. Thread RX di `Aes67Engine` join grup multicast terkait, menerima paket UDP, unpack **L24 → float32**, lalu memasukkan ke `JitterBuffer` per route (target 4 / 6 / 10 ms).
-4. Engine menyalin output `JitterBuffer` sesuai channel mapping ke **RX Ring Buffer** di `ShmBridge`.
-5. Driver membaca dari RX Ring Buffer saat callback DAW meminta audio input.
-
+### RX Path (Midas M32 Live → DAW / Application)
+1. DN32-DANTE (in AES67 mode) transmits a multicast flow to `239.69.x.x:5004` and announces it via SAP/SDP.
+2. `SapSdpManager` discovers the flow; the user maps flow channels → local OpenDVS channels via CLI/UI (`RxRouteConfig`).
+3. The RX thread in `Aes67Engine` joins the target multicast group, receives UDP packets, unpacks **L24 → float32**, and pushes samples into a per-route `JitterBuffer` (target 4 / 6 / 10 ms).
+4. The engine copies `JitterBuffer` output according to the channel map into the **RX Ring Buffer** in `ShmBridge`.
+5. The driver reads from the RX Ring Buffer whenever the DAW callback requests audio input.

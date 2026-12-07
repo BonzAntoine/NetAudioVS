@@ -1,73 +1,89 @@
-# Panduan Pengembangan & Instalasi Windows 10 (ASIO & WDM/WaveRT)
+# Windows 10 Development & Installation Guide (ASIO & WDM/WaveRT)
 
-Dokumen ini menjelaskan arsitektur, prasyarat build, serta prosedur penandatanganan (*driver signing*) untuk **Windows 10 (x64)** agar OpenDVS mendukung baik **ASIO** (untuk DAW) maupun **WDM/WaveRT** (untuk seluruh audio sistem Windows seperti OBS, Zoom, Browser, dll.).
+> **Current status:** Windows x64 core/CLI and ASIO DLL are built and tested. The WDM/WaveRT kernel driver is **not yet implemented** in this baseline document; the section below describes future design requirements rather than an install-ready binary. ASIO requires the separate Steinberg SDK, whose license is not bundled.
+>
 
-> **Catatan Lingkungan Build:** Kompilasi driver Windows (`ASIO .dll` dan `WDM .sys`) harus dijalankan di mesin **Windows 10/11** karena membutuhkan toolchain **MSVC** dan **Windows Driver Kit (WDK)**.
+This document describes the architecture, build prerequisites, and driver signing procedure for **Windows 10 (x64)** so OpenDVS can support both **ASIO** (for DAWs) and **WDM/WaveRT** (for system-wide Windows audio such as OBS, Zoom, browsers, etc.).
+
+> **Build Environment Note:** Compiling Windows drivers (`ASIO .dll` and `WDM .sys`) must be done on a **Windows 10/11** machine because it requires the **MSVC** toolchain and the **Windows Driver Kit (WDK)**.
 
 ---
 
-## 1. Jembatan IPC Shared Memory di Windows
+## 1. Shared Memory IPC Bridge on Windows
 
-Di Windows, `ShmBridge` menggunakan Win32 Named File Mapping (`CreateFileMappingA` / `OpenFileMappingA` dengan nama seperti `"Local\\OpenDVSShmV1"` untuk user-space ASIO, atau `"Global\\OpenDVSShmV1"` / IOCTL untuk driver kernel WDM).
+On Windows, `ShmBridge` uses Win32 Named File Mapping (`CreateFileMappingA` / `OpenFileMappingA` with names such as `"Local\\OpenDVSShmV1"` for user-space ASIO, or `"Global\\OpenDVSShmV1"` / IOCTL for the kernel WDM driver).
 
-Untuk akurasi waktu pengiriman paket RTP `1 ms` di thread TX daemon Windows:
-- Aktifkan resolusi timer 1 ms lewat `timeBeginPeriod(1)` (`winmm.lib`) dan prioritaskan thread TX menggunakan **MMCSS** (`AvSetMmThreadCharacteristicsW(L"Pro Audio", ...)`).
+For accurate `1 ms` RTP packet pacing in the Windows daemon TX thread:
+- Enable 1 ms timer resolution via `timeBeginPeriod(1)` (`winmm.lib`) and elevate the TX thread priority using **MMCSS** (`AvSetMmThreadCharacteristicsW(L"Pro Audio", ...)`).
 
 ---
 
 ## 2. Windows ASIO Driver (`drivers/windows/asio/`)
 
-### Cara Kerja
-- ASIO adalah **in-process COM DLL** (`OpenDVS_ASIO.dll`) yang dimuat langsung oleh DAW (Cubase, Reaper, Studio One, Pro Tools, dll.).
-- Tidak memerlukan *kernel driver signing*.
+### How It Works
+- ASIO is an **in-process COM DLL** (`OpenDVS_ASIO.dll`) loaded directly by DAWs (Cubase, Reaper, Studio One, Pro Tools, etc.).
+- Does not require kernel driver signing.
 
-### Prasyarat Build
-1. **Visual Studio 2019/2022** (Desktop development with C++) & **CMake**.
-2. **Steinberg ASIO SDK** (unduh gratis dari situs developer Steinberg setelah menyetujui lisensi Steinberg; tidak dibundel langsung di repositori ini karena aturan lisensi distribusi Steinberg).
-3. Berikan path SDK saat konfigurasi CMake:
+### Build Prerequisites
+1. **Visual Studio 2022** (Desktop development with C++) & **CMake**.
+2. **Steinberg ASIO SDK** (free download from the Steinberg developer portal after accepting Steinberg's license agreement; not bundled directly in this repository due to Steinberg redistribution terms).
+3. Pass the SDK path when configuring CMake:
    ```powershell
-   cmake -B build -DOPENDVS_BUILD_WINDOWS_ASIO=ON -DSTEINBERG_ASIO_SDK="C:\SDKs\ASIOSDK2.3"
-   cmake --build build --config Release
+   cmake -B build-win -A x64 -DOPENDVS_BUILD_WINDOWS_ASIO=ON -DSTEINBERG_ASIO_SDK="C:\SDKs\ASIOSDK2.3\ASIOSDK"
+   cmake --build build-win --config Release
+   ctest --test-dir build-win -C Release --output-on-failure
    ```
+   Or run `build_windows.cmd` (uses `STEINBERG_ASIO_SDK`, default `C:\SDKs\ASIOSDK2.3\ASIOSDK`).
 
-### Registrasi ASIO DLL
-Jalankan Command Prompt sebagai **Administrator**:
+### Current ASIO Driver Scope
+- Source: `drivers/windows/asio/OpenDvsAsioDriver.cpp` (COM `IASIO`, Int32 LSB, 48 kHz, 64–4096 frames).
+- Audio flows through `ShmBridge` to the `opendvs run` daemon; the daemon must be running first, otherwise `ASIOInit` fails with "daemon not running".
+- Automated verification: `tests/test_asio_driver.cpp` loads the DLL, allocates buffers, and verifies TX/RX audio actually transfers across shared memory (`ctest`).
+- Not yet tested in a real DAW (Cubase/Reaper) or with Midas M32 hardware.
+
+### Registering the ASIO DLL
+Open Command Prompt as **Administrator**:
+```bat
+drivers\windows\asio\register_asio.cmd
+```
+or manually:
 ```bat
 regsvr32 C:\path\to\OpenDVS_ASIO.dll
 ```
-Untuk melepas registrasi:
+To unregister:
 ```bat
-regsvr32 /u C:\path\to\OpenDVS_ASIO.dll
+drivers\windows\asio\unregister_asio.cmd
 ```
 
 ---
 
-## 3. Windows WDM / WaveRT Virtual Audio Driver (`drivers/windows/wdm_wavert/`)
+## 3. Windows WDM / WaveRT Virtual Audio Driver (`drivers/windows/wdm_wavert/`) — Design Notes
 
-### Cara Kerja
-- Menggunakan model **PortCls WaveRT Miniport** (`portcls.sys`) berbasis sample resmi Windows Driver Kit (`SYSVAD` / Virtual Audio Device).
-- Membuat perangkat Playback (Speaker virtual → TX ke jaringan) dan Capture (Microphone/Line virtual ← RX dari jaringan) yang muncul di **Windows Sound Settings** dan semua aplikasi WDM/WASAPI/MME.
-- Pertukaran audio antara kernel `.sys` dan daemon user-space `opendvs.exe` dilakukan lewat buffer siklik yang dipetakan atau `DeviceIoControl` (*inverted call* / shared section).
+> **Status: not yet implemented in this note.** Earlier baseline without `.sys` or WaveRT `.inf` sources. Treat this section as design notes for that effort rather than a pre-installed package guide.
 
-### Prasyarat Build
+### How It Works
+- Uses the **PortCls WaveRT Miniport** model (`portcls.sys`) based on the official Windows Driver Kit sample (`SYSVAD` / Virtual Audio Device).
+- Creates virtual Playback (virtual Speakers → TX to network) and Capture (virtual Microphone/Line ← RX from network) devices visible in **Windows Sound Settings** and all WDM/WASAPI/MME applications.
+- Audio exchange between kernel `.sys` and the user-space `opendvs.exe` daemon uses mapped cyclic buffers or `DeviceIoControl` (*inverted call* / shared section).
+
+### Build Prerequisites
 1. **Visual Studio 2022**
 2. **Windows 10/11 SDK**
-3. **Windows Driver Kit (WDK)** dengan versi yang cocok dengan Windows SDK (diinstal beserta *Spectre-mitigated libs* di Visual Studio Installer).
+3. **Windows Driver Kit (WDK)** matching the installed Windows SDK version (installed alongside *Spectre-mitigated libs* in the Visual Studio Installer).
 
-### Kebijakan Driver Signing Windows 10 (64-bit)
-Windows 10 x64 **menolak** memuat driver kernel `.sys` yang tidak ditandatangani. Untuk **penggunaan pribadi / internal gereja** tanpa membeli sertifikat EV Code Signing:
+### Windows 10 (64-bit) Driver Signing Policy
+Windows 10 x64 **refuses** to load unsigned `.sys` kernel drivers. For **personal / internal church use** without purchasing an EV Code Signing certificate:
 
-1. **Aktifkan Test Signing Mode** di PC Windows 10 (Command Prompt Administrator):
+1. **Enable Test Signing Mode** on the Windows 10 PC (Administrator Command Prompt):
    ```bat
    bcdedit /set testsigning on
    ```
-   Lalu **Restart** PC (akan muncul watermark kecil *"Test Mode"* di pojok kanan bawah layar).
-2. **Buat sertifikat uji lokal & tandatangani `.sys` / `.cat`:**
-   Gunakan `makecert` / `New-SelfSignedCertificate` + `signtool` dari WDK, dan install sertifikat tersebut ke `Trusted Root Certification Authorities` dan `Trusted Publishers` di mesin lokal.
-3. **Install driver melalui Device Manager / `devcon` / `pnputil`:**
+   Then **Restart** the PC (a small *"Test Mode"* watermark will appear in the bottom-right corner of the screen).
+2. **Create a local test certificate & sign `.sys` / `.cat`:**
+   Use `makecert` / `New-SelfSignedCertificate` + `signtool` from the WDK, and install that certificate into both `Trusted Root Certification Authorities` and `Trusted Publishers` on the local machine.
+3. **Install the driver via Device Manager / `devcon` / `pnputil`:**
    ```bat
    pnputil /add-driver OpenDVS_WaveRT.inf /install
    ```
 
-> Jika suatu saat ingin mendistribusikan ke banyak PC tanpa mengaktifkan Test Mode, driver `.sys` harus ditandatangani lewat proses Microsoft Hardware Dev Center (EV Certificate + attestation signing).
-
+> If you ever need to distribute to multiple PCs without enabling Test Mode, the `.sys` driver must be signed through the Microsoft Hardware Dev Center process (EV Certificate + attestation signing).

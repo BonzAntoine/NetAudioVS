@@ -1,34 +1,34 @@
-# Panduan Sync Otomatis macOS ↔ Windows via GitHub
+# macOS ↔ Windows Auto-Sync Guide via GitHub
 
-Panduan ini menyiapkan alur kerja **terbaik dan paling aman** untuk mengembangkan OpenDVS di **macOS** dan **Windows** lewat GitHub (`BonzAntoine/opendvs`):
-- **Auto-Pull di background:** Setiap 1 menit, kedua laptop otomatis menarik pembaruan dari GitHub menggunakan `git pull --rebase --autostash` (aman bila ada edit lokal yang belum di-commit, dan otomatis berhenti bila ada konflik agar file tidak rusak).
-- **1-Perintah Push:** Saat selesai mengedit di Mac atau Windows, cukup jalankan `sync` untuk pull terbaru + commit + push, sehingga history GitHub tetap rapi. *(Tersedia juga opsi `install-auto-sync` jika ingin dua arah penuh tanpa klik push.)*
-- **Perlindungan Line Ending & File Permission:** [.gitattributes](../.gitattributes) menjaga `.sh` tetap `LF` dan file Windows (`.cmd`, `.ps1`, `.inf`, `.vcxproj`) tetap `CRLF`, serta `core.fileMode false` di Windows mencegah Windows menghapus izin eksekusi skrip macOS.
+This guide sets up the **safest and cleanest workflow** for developing OpenDVS across **macOS** and **Windows** via GitHub (`BonzAntoine/opendvs`):
+- **Background Auto-Pull:** Every 1 minute, both machines automatically pull updates from GitHub using `git pull --rebase --autostash` (safe even with uncommitted local edits, and automatically pauses on conflicts so files are never overwritten).
+- **1-Command Push:** When finished editing on Mac or Windows, simply run `sync` to pull the latest changes + commit + push, keeping GitHub history clean. *(An `install-auto-sync` option is also available for full two-way background sync without manually running push.)*
+- **Line Ending & File Permission Protection:** [.gitattributes](../.gitattributes) keeps `.sh` scripts in `LF` and Windows files (`.cmd`, `.ps1`, `.inf`, `.vcxproj`) in `CRLF`, while `core.fileMode false` on Windows prevents Windows from stripping macOS executable permissions.
 
 ---
 
-## 1. Setup Awal (Sekali Saja di Setiap Laptop)
+## 1. Initial Setup (Once per Machine)
 
-### Di macOS
-Pastikan git credential (`osxkeychain`) atau SSH sudah bisa `git fetch origin` tanpa password, lalu jalankan:
+### On macOS
+Ensure git credentials (`osxkeychain`) or SSH can run `git fetch origin` without prompting for a password, then run:
 ```bash
 cd /Users/louis/Documents/project/dvs
 chmod +x scripts/sync.sh
 ./scripts/sync.sh install-auto-pull 60
 ```
 
-> **Penting untuk macOS (`Operation not permitted` di `~/Documents`):**
-> Folder `~/Documents` dilindungi oleh privasi TCC macOS, sehingga background `launchd` (`/bin/bash` & `git`) akan ditolak (`Operation not permitted`) saat mengakses `~/Documents/project/dvs` kecuali kamu melakukan salah satu dari dua hal berikut:
-> 1. **Paling mudah:** Pindahkan folder repo keluar dari `~/Documents` (misalnya ke `~/Projects/dvs` atau `~/Developer/dvs`), lalu jalankan ulang `./scripts/sync.sh install-auto-pull 60`.
-> 2. **Atau:** Tambahkan `/bin/bash` dan `/usr/bin/git` ke **System Settings/Preferences → Security & Privacy → Privacy → Full Disk Access**.
+> **Important for macOS (`Operation not permitted` in `~/Documents`):**
+> The `~/Documents` folder is protected by macOS TCC privacy rules, so background `launchd` jobs (`/bin/bash` & `git`) will be denied (`Operation not permitted`) accessing `~/Documents/project/dvs` unless you do one of the following:
+> 1. **Easiest:** Move the repository folder outside `~/Documents` (for example to `~/Projects/dvs` or `~/Developer/dvs`), then re-run `./scripts/sync.sh install-auto-pull 60`.
+> 2. **Or:** Grant Full Disk Access to `/bin/bash` and `/usr/bin/git` in **System Settings/Preferences → Security & Privacy → Privacy → Full Disk Access**.
 
-Cek log background jika perlu:
+Check background logs if needed:
 ```bash
 tail -f /tmp/opendvs-gitsync.log
 ```
 
-### Di Windows 10
-Pastikan Git for Windows terpasang dan Git Credential Manager sudah login ke akun GitHub `BonzAntoine`. Buka **PowerShell** di folder repo lalu jalankan:
+### On Windows 10
+Ensure Git for Windows is installed and Git Credential Manager is signed into the `BonzAntoine` GitHub account. Open **PowerShell** inside the repo folder and run:
 ```powershell
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 .\scripts\sync.ps1 -Action install-auto-pull -IntervalSeconds 60
@@ -36,40 +36,40 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 ---
 
-## 2. Alur Kerja Harian
+## 2. Daily Workflow
 
-- **Menerima perubahan dari laptop lain:** Terjadi **otomatis** setiap 1 menit di background (atau paksa manual dengan `./scripts/sync.sh pull` / `.\scripts\sync.ps1 -Action pull`).
-- **Mengirim perubahan ke laptop lain:**
-  - Di **macOS**:
+- **Receiving changes from the other machine:** Happens **automatically** every 1 minute in the background (or force manually with `./scripts/sync.sh pull` / `.\scripts\sync.ps1 -Action pull`).
+- **Sending changes to the other machine:**
+  - On **macOS**:
     ```bash
-    ./scripts/sync.sh push "pesan perubahan"
+    ./scripts/sync.sh push "commit message"
     ```
-  - Di **Windows**:
+  - On **Windows**:
     ```powershell
-    .\scripts\sync.ps1 -Action push -Message "pesan perubahan"
+    .\scripts\sync.ps1 -Action push -Message "commit message"
     ```
 
 ---
 
-## 3. Opsional: Mode Full Two-Way Auto-Sync (Tanpa Perintah Push)
-Jika ingin perubahan yang disimpan di satu laptop otomatis ter-commit dan ter-push ke GitHub setiap 2 menit:
+## 3. Optional: Full Two-Way Auto-Sync Mode (No Push Command Needed)
+If you want saved edits on one machine to auto-commit and auto-push to GitHub every 2 minutes:
 - **macOS:** `./scripts/sync.sh install-auto-sync 120`
 - **Windows:** `.\scripts\sync.ps1 -Action install-auto-sync -IntervalSeconds 120`
 
-> **Catatan:** Pada mode full two-way, hindari mengedit file yang sama di Mac dan Windows secara bersamaan. Jika terjadi konflik, auto-sync akan berhenti sementara.
+> **Note:** In full two-way mode, avoid editing the same file simultaneously on Mac and Windows. If a merge conflict occurs, auto-sync pauses automatically.
 
-Untuk mematikan background job kapan saja:
+To stop the background job at any time:
 - **macOS:** `./scripts/sync.sh uninstall-auto-sync`
 - **Windows:** `.\scripts\sync.ps1 -Action uninstall-auto-sync`
 
 ---
 
-## 4. Jika Terjadi Konflik
-1. Cek file yang bermasalah dengan `git status`.
-2. Buka file terkait, pilih kode yang benar (hapus penanda `<<<<<<<`, `=======`, `>>>>>>>`).
-3. Selesaikan rebase:
+## 4. Resolving Conflicts
+1. Check conflicted files with `git status`.
+2. Open the affected file(s) and keep the desired code (remove `<<<<<<<`, `=======`, `>>>>>>>` markers).
+3. Complete the rebase:
    ```bash
    git add -A
    git rebase --continue
    ```
-   Lalu jalankan `push` seperti biasa.
+   Then run `push` as usual.
