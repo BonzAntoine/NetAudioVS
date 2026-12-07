@@ -1,4 +1,18 @@
-# OpenDVS — Open AES67 Virtual Soundcard (Personal / Church Internal Use)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/opendvs-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/opendvs-logo-light.svg">
+    <img alt="OpenDVS — Open AES67 Virtual Soundcard" src="docs/assets/opendvs-logo-light.svg" width="240">
+  </picture>
+</p>
+
+<h1 align="center">OpenDVS — Open AES67 Virtual Soundcard</h1>
+
+<p align="center">
+  <em>Personal &amp; Church Internal Use · macOS (≥ 12) &amp; Windows 10/11 · Midas M32 Live + Klark Teknik DN32-DANTE (Brooklyn III)</em>
+</p>
+
+---
 
 OpenDVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP PCM) virtual soundcard project designed for internal non-profit (church) use so **macOS (≥ 12)** and **Windows 10** computers can exchange multi-channel audio over Ethernet with Dante devices that support AES67 mode—specifically the **Midas M32 Live** with a **Klark Teknik DN32-DANTE (Audinate Brooklyn III)** expansion card.
 
@@ -30,6 +44,7 @@ dvs/
 ├── CMakeLists.txt
 ├── README.md
 ├── docs/
+│   ├── assets/                # Brand logos & sized icon assets for GitHub docs
 │   ├── ARCHITECTURE.md        # Engine architecture, shared memory IPC, and OS drivers
 │   ├── PROTOCOL_AES67.md      # PTPv2, SAP/SDP, RTP L24/L16, and QoS DSCP specifications
 │   ├── MIDAS_M32_SETUP.md     # Midas M32 Live + DN32-DANTE & network switch setup guide

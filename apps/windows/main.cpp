@@ -50,6 +50,7 @@ HWND flowValLbl = nullptr, ptpBadgeLbl = nullptr, telemLbl = nullptr;
 
 HFONT fTitle = nullptr, fSection = nullptr, fBody = nullptr, fCaption = nullptr, fMono = nullptr, fBold = nullptr;
 HBRUSH brCanvas = nullptr, brPanel = nullptr, brRaised = nullptr, brInput = nullptr;
+HICON gHdrIcon = nullptr;
 
 PROCESS_INFORMATION child{};
 bool isRunning = false;
@@ -682,14 +683,18 @@ void paint_chrome(HWND hwnd) {
 
     // Header accent icon & title
     SetBkMode(mem, TRANSPARENT);
-    RECT iconRc{20, 15, 42, 37};
-    draw_round_rect(mem, iconRc, 6, kColAccent, kColAccent);
     HGDIOBJ oldF = SelectObject(mem, fBold);
     SetTextColor(mem, kColText);
-    DrawTextW(mem, L"~", -1, &iconRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    if (gHdrIcon) {
+        DrawIconEx(mem, 18, 12, gHdrIcon, 28, 28, 0, nullptr, DI_NORMAL);
+    } else {
+        RECT iconRc{20, 15, 42, 37};
+        draw_round_rect(mem, iconRc, 6, kColAccent, kColAccent);
+        DrawTextW(mem, L"~", -1, &iconRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
 
     SelectObject(mem, fTitle);
-    RECT titleRc{52, 10, 260, 42};
+    RECT titleRc{gHdrIcon ? 54 : 52, 10, 260, 42};
     DrawTextW(mem, L"OpenDVS", -1, &titleRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     // Running status pill on right of header
@@ -957,11 +962,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     INITCOMMONCONTROLSEX cc{sizeof(cc), ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&cc);
 
+    HICON bigIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(101), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR));
+    HICON smallIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(101), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR));
+    gHdrIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(101), IMAGE_ICON, 28, 28, LR_DEFAULTCOLOR));
+
     WNDCLASSW wc{};
     wc.lpfnWndProc = proc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    wc.hIcon = bigIcon ? bigIcon : LoadIconW(nullptr, IDI_APPLICATION);
     wc.hbrBackground = nullptr;
     wc.lpszClassName = L"OpenDVSControlPanel";
     if (!RegisterClassW(&wc)) return 1;
@@ -981,6 +990,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                                 x, y, w, h, nullptr, nullptr, instance, nullptr);
     if (!hwnd) return 1;
+    if (smallIcon) SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
+    if (bigIcon) SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
     ShowWindow(hwnd, savedCfg.win_max ? SW_SHOWMAXIMIZED : show);
     UpdateWindow(hwnd);
 

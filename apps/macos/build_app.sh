@@ -35,7 +35,9 @@ fi
 lipo -create "${slices[@]}" -output "$app/Contents/MacOS/OpenDVS"
 rm -f "${slices[@]}"
 
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$build_dir/opendvs" "$app/Contents/Resources/opendvs"
+touch "$app"
 codesign --force --sign - "$app" >/dev/null 2>&1 || true
 echo "Built $app ($(lipo -archs "$app/Contents/MacOS/OpenDVS"))"
 echo "Run with: open '$app'"

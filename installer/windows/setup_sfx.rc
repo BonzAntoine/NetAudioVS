@@ -1,1 +1,4 @@
 101 RCDATA "payload.zip"
+#ifdef HAS_OPENDVS_ICON
+102 ICON "OpenDVS.ico"
+#endif

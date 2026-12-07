@@ -3,6 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key><string>OpenDVS</string>
+    <key>CFBundleIconFile</key><string>OpenDVS</string>
     <key>CFBundleIdentifier</key><string>org.opendvs.control</string>
     <key>CFBundleName</key><string>OpenDVS</string>
     <key>CFBundlePackageType</key><string>APPL</string>

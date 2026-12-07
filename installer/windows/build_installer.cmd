@@ -72,6 +72,11 @@ popd
 
 copy /Y "!HERE!setup_sfx.rc" "!SFX_STAGE!\" >nul
 copy /Y "!HERE!setup_sfx.cpp" "!SFX_STAGE!\" >nul
+set "RC_ICON_OPT="
+if exist "!HERE!OpenDVS.ico" (
+  copy /Y "!HERE!OpenDVS.ico" "!SFX_STAGE!\" >nul
+  set "RC_ICON_OPT=/d HAS_OPENDVS_ICON=1"
+)
 
 set "VSDEVCMD="
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -86,7 +91,7 @@ if not defined VSDEVCMD (
 
 call "!VSDEVCMD!" -arch=amd64 -host_arch=amd64 -no_logo
 pushd "!SFX_STAGE!"
-rc.exe /nologo /fo setup_sfx.res setup_sfx.rc
+rc.exe /nologo !RC_ICON_OPT! /fo setup_sfx.res setup_sfx.rc
 if errorlevel 1 ( popd & exit /b 1 )
 cl.exe /nologo /O2 /MT /std:c++17 /W4 /WX /EHsc /Fe:"!OUT_EXE!" setup_sfx.cpp setup_sfx.res ^
   /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='requireAdministrator' uiAccess='false'" user32.lib shell32.lib

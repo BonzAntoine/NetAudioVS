@@ -2,6 +2,7 @@
 // interface picker, channel counts, latency, Start/Stop and live status.
 // It drives the `opendvs` daemon binary; AES67/RTP lives in the daemon.
 import SwiftUI
+import AppKit
 
 struct NetworkInterface: Identifiable, Hashable {
     let name: String
@@ -240,9 +241,16 @@ struct PanelView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Image(systemName: "waveform.path")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundColor(accent)
+            if let icon = NSApplication.shared.applicationIconImage, icon.size.width > 0 {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 28, height: 28)
+            } else {
+                Image(systemName: "waveform.path")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundColor(accent)
+            }
             Text("OpenDVS").font(.system(size: 19, weight: .semibold))
             Spacer()
             Circle().fill(daemon.running ? Color.green : Color.gray).frame(width: 9, height: 9)

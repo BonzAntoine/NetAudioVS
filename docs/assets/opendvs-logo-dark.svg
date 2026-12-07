@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 680" width="520" height="680" role="img" aria-label="OpenDVS — Open Source Virtual Soundcard">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#273138"/>
+      <stop offset="100%" stop-color="#11161A"/>
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3E4B54"/>
+      <stop offset="100%" stop-color="#192026"/>
+    </linearGradient>
+    <linearGradient id="arcGrad" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#76FF1E"/>
+      <stop offset="48%" stop-color="#21F094"/>
+      <stop offset="100%" stop-color="#22CEEE"/>
+    </linearGradient>
+    <linearGradient id="netGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#48EC7B"/>
+      <stop offset="50%" stop-color="#1AC2D8"/>
+      <stop offset="100%" stop-color="#1B9CE2"/>
+    </linearGradient>
+    <linearGradient id="waveGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#75FF26"/>
+      <stop offset="100%" stop-color="#23E66C"/>
+    </linearGradient>
+    <linearGradient id="dvsGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#69FF32"/>
+      <stop offset="55%" stop-color="#23E79A"/>
+      <stop offset="100%" stop-color="#1DC5EF"/>
+    </linearGradient>
+    <filter id="softGlow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <!-- Emblem -->
+  <g transform="translate(20, 10) scale(0.9375)">
+    <rect x="24" y="24" width="464" height="464" rx="102" fill="url(#bgGrad)" stroke="url(#rimGrad)" stroke-width="5"/>
+    <g filter="url(#softGlow)">
+      <g transform="translate(401, 108)">
+        <path d="M -21,15 A 25,25 0 1,1 21,15 L 11,4 A 11,11 0 1,0 -11,4 Z"
+              fill="none" stroke="url(#netGrad)" stroke-width="5.5" stroke-linejoin="round"/>
+        <line x1="-18" y1="18" x2="-40" y2="40" stroke="url(#netGrad)" stroke-width="4" stroke-linecap="round"/>
+      </g>
+      <path d="M 248,96 A 160,160 0 1,0 248,416 L 248,360 A 104,104 0 1,1 248,152 Z"
+            fill="url(#arcGrad)"/>
+      <g fill="url(#waveGrad)">
+        <rect x="150" y="250" width="6" height="12" rx="3"/>
+        <rect x="163" y="242" width="6" height="28" rx="3"/>
+        <rect x="176" y="232" width="6" height="48" rx="3"/>
+        <rect x="189" y="218" width="6" height="76" rx="3"/>
+        <rect x="202" y="234" width="6" height="44" rx="3"/>
+        <rect x="215" y="210" width="6" height="92" rx="3"/>
+        <rect x="228" y="192" width="6" height="128" rx="3"/>
+        <rect x="241" y="168" width="6" height="176" rx="3"/>
+        <rect x="254" y="194" width="6" height="124" rx="3"/>
+        <rect x="267" y="220" width="6" height="72" rx="3"/>
+        <rect x="280" y="206" width="6" height="100" rx="3"/>
+        <rect x="293" y="188" width="6" height="136" rx="3"/>
+        <rect x="306" y="216" width="6" height="80" rx="3"/>
+        <rect x="319" y="232" width="6" height="48" rx="3"/>
+        <rect x="332" y="242" width="6" height="28" rx="3"/>
+        <rect x="345" y="250" width="6" height="12" rx="3"/>
+      </g>
+      <g fill="none" stroke="url(#netGrad)" stroke-width="3.2" stroke-linecap="round">
+        <path d="M 248,112 C 334,114 398,176 402,256 C 398,336 334,398 248,400"/>
+        <path d="M 248,128 C 318,132 374,186 376,256 C 374,326 318,380 248,384"/>
+        <path d="M 248,144 C 304,150 350,196 352,256 C 350,316 304,362 248,368"/>
+        <line x1="274" y1="100" x2="340" y2="128"/>
+        <line x1="340" y1="128" x2="386" y2="180"/>
+        <line x1="386" y1="180" x2="404" y2="256"/>
+        <line x1="404" y1="256" x2="386" y2="332"/>
+        <line x1="386" y1="332" x2="340" y2="384"/>
+        <line x1="340" y1="384" x2="274" y2="412"/>
+        <line x1="340" y1="128" x2="318" y2="156"/>
+        <line x1="386" y1="180" x2="348" y2="210"/>
+        <line x1="404" y1="256" x2="352" y2="256"/>
+        <line x1="386" y1="332" x2="348" y2="302"/>
+        <line x1="340" y1="384" x2="318" y2="356"/>
+        <line x1="364" y1="146" x2="352" y2="256"/>
+        <line x1="364" y1="366" x2="352" y2="256"/>
+      </g>
+      <g fill="url(#netGrad)">
+        <circle cx="274" cy="100" r="6"/>
+        <circle cx="340" cy="128" r="8"/>
+        <circle cx="364" cy="146" r="8"/>
+        <circle cx="386" cy="180" r="7.5"/>
+        <circle cx="348" cy="210" r="7"/>
+        <circle cx="404" cy="256" r="8.5"/>
+        <circle cx="352" cy="256" r="8"/>
+        <circle cx="348" cy="302" r="7"/>
+        <circle cx="386" cy="332" r="7.5"/>
+        <circle cx="364" cy="366" r="8"/>
+        <circle cx="340" cy="384" r="8"/>
+        <circle cx="274" cy="412" r="6"/>
+        <circle cx="318" cy="156" r="6.5"/>
+        <circle cx="318" cy="356" r="6.5"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- Wordmark (Dark Mode) -->
+  <text x="260" y="576" text-anchor="middle"
+        font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
+        font-size="92" font-weight="800" letter-spacing="-1.5">
+    <tspan fill="#F4F7FA">Open</tspan><tspan fill="url(#dvsGrad)">DVS</tspan>
+  </text>
+  <text x="260" y="618" text-anchor="middle"
+        font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
+        font-size="25" font-weight="700" letter-spacing="3.5" fill="#9BA3AD">
+    VIRTUAL SOUNDCARD
+  </text>
+  <text x="260" y="652" text-anchor="middle"
+        font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
+        font-size="18.5" font-weight="700" letter-spacing="1.8" fill="#8C959F">
+    OPEN SOURCE VIRTUAL SOUNDCARD
+  </text>
+</svg>
