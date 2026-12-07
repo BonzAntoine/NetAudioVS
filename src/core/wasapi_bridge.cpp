@@ -223,6 +223,29 @@ struct FloatRing {
         }
         return avail;
     }
+
+    uint32_t pull_available(float* dst, uint32_t maxFrames, uint16_t dstChannels) {
+        if (!dst || maxFrames == 0 || dstChannels == 0) return 0;
+        std::lock_guard<std::mutex> lk(mu);
+        if (!primed) return 0;
+        const uint64_t buffered = write_pos - read_pos;
+        if (buffered == 0) {
+            if (prime_frames > 0) primed = false;
+            return 0;
+        }
+        const uint32_t take = static_cast<uint32_t>(std::min<uint64_t>(buffered, maxFrames));
+        const uint16_t copyCh = std::min(channels, dstChannels);
+        for (uint32_t f = 0; f < take; ++f) {
+            const float* src = &buf[static_cast<size_t>(read_pos % capacity) * channels];
+            float* out = dst + static_cast<size_t>(f) * dstChannels;
+            std::fill_n(out, dstChannels, 0.0f);
+            for (uint16_t c = 0; c < copyCh; ++c) {
+                out[c] = src[c];
+            }
+            ++read_pos;
+        }
+        return take;
+    }
 };
 
 enum class SampleKind { Float32, Int16, Int24In32, Int32 };
@@ -457,6 +480,7 @@ struct WasapiBridge::Impl {
         }
 
         std::vector<float> tmp(static_cast<size_t>(bufFrames) * devCh, 0.0f);
+        const UINT32 lowWater = std::min<UINT32>(bufFrames / 2, std::max<UINT32>(cfg.sample_rate / 200, 240));
         while (running.load()) {
             UINT32 padding = 0;
             if (FAILED(ac->GetCurrentPadding(&padding))) break;
@@ -465,15 +489,20 @@ struct WasapiBridge::Impl {
                 continue;
             }
             const UINT32 avail = bufFrames - padding;
-            const UINT32 chunk = std::min<UINT32>(avail, std::max<UINT32>(cfg.sample_rate / 200, 240));
-            BYTE* outBuf = nullptr;
-            if (FAILED(ren->GetBuffer(chunk, &outBuf)) || !outBuf) {
-                Sleep(1);
-                continue;
+            const UINT32 got = rx_ring.pull_available(tmp.data(), avail, devCh);
+            if (got > 0) {
+                BYTE* outBuf = nullptr;
+                if (SUCCEEDED(ren->GetBuffer(got, &outBuf)) && outBuf) {
+                    pack_from_float(tmp.data(), kind, got * devCh, outBuf);
+                    ren->ReleaseBuffer(got, 0);
+                }
+            } else if (padding < lowWater) {
+                const UINT32 padSilence = std::min(avail, lowWater - padding);
+                BYTE* outBuf = nullptr;
+                if (padSilence > 0 && SUCCEEDED(ren->GetBuffer(padSilence, &outBuf)) && outBuf) {
+                    ren->ReleaseBuffer(padSilence, AUDCLNT_BUFFERFLAGS_SILENT);
+                }
             }
-            rx_ring.pull(tmp.data(), chunk, devCh);
-            pack_from_float(tmp.data(), kind, chunk * devCh, outBuf);
-            ren->ReleaseBuffer(chunk, 0);
             Sleep(1);
         }
         if (mixFmt) CoTaskMemFree(mixFmt);
@@ -587,7 +616,12 @@ bool WasapiBridge::start(const WasapiConfig& config, std::string* error) {
             p->loopback_feedback_prevented = true;
         } else {
             p->has_out = true;
-            p->rx_ring.init(capFrames, config.rx_channels);
+            // Prime rx_ring before feeding WASAPI render so irregular 1..2 ms Sleep(1) wakes
+            // never pull partial zero-stuffed buffers into the playback hardware.
+            const uint32_t rxPrime = std::max<uint32_t>(
+                config.sample_rate / 100,
+                (config.sample_rate * std::max<uint32_t>(config.latency_ms, 4)) / 1000);
+            p->rx_ring.init(capFrames, config.rx_channels, rxPrime);
         }
     }
     en->Release();
