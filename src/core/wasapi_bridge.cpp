@@ -155,7 +155,10 @@ IMMDevice* find_device(IMMDeviceEnumerator* enumerator, EDataFlow flow, const st
 }
 
 inline uint32_t calc_rx_prime_frames(uint32_t sample_rate, uint32_t latency_ms) {
-    return std::max<uint32_t>(sample_rate / 250, (sample_rate * std::max<uint32_t>(latency_ms, 4)) / 1000);
+    // Shared-mode Windows engines (e.g. Realtek 10 ms = 480 frames/quantum) consume full
+    // periods at once; priming 15 ms+ ensures WASAPI padding rises well above one period.
+    const uint32_t target = (sample_rate * std::max<uint32_t>(latency_ms, 4)) / 1000;
+    return std::max<uint32_t>(sample_rate / 67, target + sample_rate / 100);
 }
 
 struct FloatRing {
@@ -473,10 +476,15 @@ struct WasapiBridge::Impl {
 
         WAVEFORMATEX* mixFmt = nullptr;
         ac->GetMixFormat(&mixFmt);
+        REFERENCE_TIME defPeriod = 0, minPeriod = 0;
+        ac->GetDevicePeriod(&defPeriod, &minPeriod);
+        if (defPeriod <= 0) defPeriod = 100000LL; // 10 ms fallback
         WAVEFORMATEXTENSIBLE targetFmt = make_float32_format(
             cfg.sample_rate, mixFmt ? mixFmt->nChannels : static_cast<uint16_t>(2));
 
-        const REFERENCE_TIME dur = static_cast<REFERENCE_TIME>(std::max<uint32_t>(cfg.latency_ms, 15)) * 20000LL;
+        const REFERENCE_TIME dur = std::max<REFERENCE_TIME>(
+            defPeriod * 4,
+            static_cast<REFERENCE_TIME>(std::max<uint32_t>(cfg.latency_ms, 20)) * 20000LL);
         DWORD autoFlags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
 
         bool usingAuto = false;
@@ -503,11 +511,14 @@ struct WasapiBridge::Impl {
         }
 
         std::vector<float> tmp(static_cast<size_t>(bufFrames) * devCh, 0.0f);
-        const UINT32 rxPrimeFrames = calc_rx_prime_frames(cfg.sample_rate, cfg.latency_ms);
-        // Keep lowWater above rxPrimeFrames so WASAPI still holds audio while rx_ring re-primes.
+        const UINT32 periodFrames = std::max<UINT32>(
+            cfg.sample_rate / 100,
+            static_cast<UINT32>((defPeriod * cfg.sample_rate + 9999999LL) / 10000000LL));
+        // Keep lowWater strictly >= 1 full shared-mode WASAPI engine quantum + 2 ms cushion so
+        // the audio engine never starves mid-period; steady padding after prime stays ~17-27 ms.
         const UINT32 lowWater = std::min<UINT32>(
-            bufFrames / 2,
-            rxPrimeFrames + std::max<UINT32>(cfg.sample_rate / 200, 240));
+            bufFrames / 3,
+            periodFrames + std::max<UINT32>(cfg.sample_rate / 500, 96));
         while (running.load()) {
             UINT32 padding = 0;
             if (FAILED(ac->GetCurrentPadding(&padding))) break;

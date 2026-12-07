@@ -2,6 +2,13 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
+## [0.2.4] - 2026-12-07
+
+### Fixed
+- **WASAPI Shared-Mode Quantum Alignment (`src/core/wasapi_bridge.cpp`):**
+  - Queried `IAudioClient::GetDevicePeriod(&defPeriod, &minPeriod)` (e.g. `10 ms` = `480` frames/quantum on Realtek Audio) and sized `dur` (`>= 4 * defPeriod`), `lowWater` (`periodFrames + 96`), and `calc_rx_prime_frames()` (`>= 15 ms` / `716+` frames). Previously `lowWater` (`432` frames) and `rxPrimeFrames` (`192` frames) sat below a single `480`-frame Realtek Audio Engine period, causing `padding` to stay trapped `< lowWater` and repeatedly starve/zero-stuff at `~100 Hz`.
+- **Version Metadata:** Bumped shared `kVersionString`, CMake, Windows UI/installer, CLI, and macOS `Info.plist`/SwiftUI fallback to `0.2.4`.
+
 ## [0.2.3] - 2026-12-07
 
 ### Added
