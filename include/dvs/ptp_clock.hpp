@@ -16,7 +16,7 @@ struct PtpStatus {
     bool is_leader = false;
     uint8_t domain = 0;
     std::string grandmaster_id;
-    int64_t offset_ns = 0;
+    int64_t offset_ns = 0; // Servo tracking phase error relative to Grandmaster (0 when Leader)
     double freq_ppm = 0.0;
     uint64_t sync_count = 0;
     uint64_t last_sync_local_ms = 0;
@@ -91,6 +91,7 @@ private:
     bool has_pending_sync_ = false;
 
     int64_t offset_ns_ = 0;
+    int64_t servo_err_ns_ = 0;
     double freq_ratio_ = 1.0; // Estimated PTP / local rate
     uint64_t last_servo_local_ns_ = 0;
     uint64_t sync_count_ = 0;

@@ -202,7 +202,7 @@ tx=13095 pkt  rx=0 pkt  lost=0  shm_under=618960  tx_clip=0  rx_clip=0  ptp=LEAD
 | **`tx_clip=<n>`** | Number of TX audio samples reaching or exceeding `0 dBFS` before transmission. | Should be `0`. Values `> 0` indicate digital clipping at the input source. |
 | **`rx_clip=<n>`** | Number of RX audio samples reaching or exceeding `0 dBFS` upon receipt. | Should be `0`. Values `> 0` indicate the remote transmitter is clipping. |
 | **`ptp=...`** | Current PTPv2 engine state (`LEADER`, `LOCKED`, or `FREE`). | `LEADER` or `LOCKED`. |
-| **`off=<n>ns`** | Clock offset relative to the PTPv2 Grandmaster, in nanoseconds. | `0ns` when `LEADER`; typically within a few microseconds when `LOCKED` over wired Ethernet. |
+| **`off=<n>ns`** | PTPv2 **servo tracking error** (phase offset relative to the locked Grandmaster, in nanoseconds). | `0ns` when `LEADER`; typically within tens of microseconds to sub-millisecond when `LOCKED` over wired Ethernet (user-space socket timestamps). |
 
 ### Common Symptoms & Fixes
 

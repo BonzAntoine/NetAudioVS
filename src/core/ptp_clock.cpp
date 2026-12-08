@@ -157,6 +157,7 @@ bool PtpClock::start(const std::string& iface_ip, uint8_t domain, bool leader_fa
         is_leader_ = false;
         gm_id_ = local_clock_id_;
         offset_ns_ = 0;
+        servo_err_ns_ = 0;
         freq_ratio_ = 1.0;
         sync_count_ = 0;
         has_pending_sync_ = false;
@@ -249,11 +250,13 @@ void PtpClock::update_servo(uint64_t master_ptp_ns, uint64_t local_recv_ns) {
     if (!locked_ || std::llabs(measured_offset - offset_ns_) > 50000000LL) {
         // Step clock on initial lock or large (>50ms) jump
         offset_ns_ = measured_offset;
+        servo_err_ns_ = 0;
         freq_ratio_ = 1.0;
         locked_ = true;
     } else {
         // Smooth PI-like alpha/beta filter to suppress OS socket wakeup jitter
         int64_t err = measured_offset - offset_ns_;
+        servo_err_ns_ = err;
         offset_ns_ += err / 8;
         if (last_servo_local_ns_ > 0 && local_recv_ns > last_servo_local_ns_) {
             double dt = static_cast<double>(local_recv_ns - last_servo_local_ns_);
@@ -279,6 +282,7 @@ void PtpClock::leader_loop() {
                 is_leader_ = true;
                 locked_ = true;
                 gm_id_ = local_clock_id_;
+                servo_err_ns_ = 0;
             }
         }
 
@@ -325,7 +329,7 @@ PtpStatus PtpClock::status() const {
     s.is_leader = is_leader_;
     s.domain = domain_;
     s.grandmaster_id = format_clock_id(gm_id_);
-    s.offset_ns = offset_ns_;
+    s.offset_ns = is_leader_ ? 0 : servo_err_ns_;
     s.freq_ppm = (freq_ratio_ - 1.0) * 1e6;
     s.sync_count = sync_count_;
     s.last_sync_local_ms = last_sync_ms_;
