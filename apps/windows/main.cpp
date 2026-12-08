@@ -1330,11 +1330,12 @@ void paint_chrome(HWND hwnd) {
     }
 
     SelectObject(mem, fTitle);
+    constexpr wchar_t kHeaderTitle[] = L"NetAudioVS";
     const int titleX = gHdrIcon ? 54 : 52;
-    RECT titleRc{titleX, 10, 240, 42};
-    DrawTextW(mem, L"NetAudioVS", -1, &titleRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    RECT titleRc{titleX, 10, titleX + 260, 42};
+    DrawTextW(mem, kHeaderTitle, -1, &titleRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     SIZE titleSz{};
-    GetTextExtentPoint32W(mem, L"NetAudioVS", 7, &titleSz);
+    GetTextExtentPoint32W(mem, kHeaderTitle, static_cast<int>(wcslen(kHeaderTitle)), &titleSz);
     const std::wstring verStr = L"v" + widen(dvs::kVersionString);
     SelectObject(mem, fMono);
     SetTextColor(mem, kColMuted);
