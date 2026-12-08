@@ -7,7 +7,7 @@
 
 namespace dvs {
 
-inline constexpr const char* kVersionString = "0.3.12";
+inline constexpr const char* kVersionString = "0.4.0";
 
 // Basic DVS feature constants (AES67 compatible)
 inline constexpr uint32_t kMaxChannels = 64;
@@ -73,7 +73,7 @@ struct Aes67StreamInfo {
 };
 
 struct TxFlowConfig {
-    std::string name = "OpenDVS-TX-1";
+    std::string name = "NetAudioVS-TX-1";
     std::string multicast_ip = "239.69.10.1";
     uint16_t rtp_port = 5004;
     uint16_t start_channel = 0; // 0-based index into virtual soundcard outputs
@@ -109,7 +109,7 @@ struct RxPatchEntry {
 };
 
 struct EngineConfig {
-    std::string device_name = "OpenDVS";
+    std::string device_name = "NetAudioVS";
     std::string bind_interface_ip = "0.0.0.0";
     uint32_t sample_rate = 48000;
     uint16_t tx_channels = 16; // Virtual soundcard outputs (to network)

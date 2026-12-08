@@ -1,4 +1,4 @@
-// OpenDVS command line daemon: interfaces / discover / run.
+// NetAudioVS command line daemon: interfaces / discover / run.
 #include "dvs/aes67_engine.hpp"
 #include "dvs/net_socket.hpp"
 #include "dvs/types.hpp"
@@ -25,21 +25,21 @@ void on_signal(int) { g_stop = 1; }
 
 void print_usage() {
     std::printf(
-        "OpenDVS v%s - AES67 virtual soundcard daemon\n"
+        "NetAudioVS v%s - AES67 virtual soundcard daemon\n"
         "\n"
         "Usage:\n",
         dvs::kVersionString);
     std::printf(
-        "  opendvs interfaces\n"
+        "  netaudiovs interfaces\n"
         "      List usable IPv4 interfaces.\n"
         "\n"
-        "  opendvs wasapi-list\n"
+        "  netaudiovs wasapi-list\n"
         "      List Windows WASAPI playback and capture endpoints.\n"
         "\n"
-        "  opendvs discover <iface-ip> [seconds]\n"
+        "  netaudiovs discover <iface-ip> [seconds]\n"
         "      Listen for SAP/SDP AES67 announcements on the LAN.\n"
         "\n"
-        "  opendvs run [options]\n"
+        "  netaudiovs run [options]\n"
         "      Run the AES67 engine (Ctrl+C to stop).\n"
         "      --iface <ip>       Local IPv4 of the audio NIC (required)\n"
         "      --tx <n>           Virtual outputs, computer -> mixer (default 16)\n"
@@ -352,7 +352,7 @@ int cmd_run(int argc, char** argv) {
     }
 
     if (config.bind_interface_ip.empty() || config.bind_interface_ip == "0.0.0.0") {
-        std::fprintf(stderr, "--iface <local IPv4> is required (see `opendvs interfaces`).\n");
+        std::fprintf(stderr, "--iface <local IPv4> is required (see `netaudiovs interfaces`).\n");
         return 2;
     }
 
@@ -392,7 +392,7 @@ int cmd_run(int argc, char** argv) {
         return 1;
     }
 
-    std::printf("OpenDVS v%s running on %s | %u Hz | %u out / %u in | latency %u ms\n",
+    std::printf("NetAudioVS v%s running on %s | %u Hz | %u out / %u in | latency %u ms\n",
                 dvs::kVersionString, config.bind_interface_ip.c_str(), config.sample_rate, config.tx_channels,
                 config.rx_channels, static_cast<unsigned>(config.latency_ms));
     std::printf("Shared memory segment: %s\n", dvs::ShmBridge::object_name().c_str());
@@ -548,7 +548,7 @@ int main(int argc, char** argv) {
     if (command == "wasapi-list") return cmd_wasapi_list();
     if (command == "discover") {
         if (argc < 3) {
-            std::fprintf(stderr, "Usage: opendvs discover <iface-ip> [seconds]\n");
+            std::fprintf(stderr, "Usage: netaudiovs discover <iface-ip> [seconds]\n");
             return 2;
         }
         const int seconds = (argc >= 4) ? std::max(1, std::atoi(argv[3])) : 10;
@@ -556,7 +556,7 @@ int main(int argc, char** argv) {
     }
     if (command == "run") return cmd_run(argc - 2, argv + 2);
     if (command == "--version" || command == "-v" || command == "version") {
-        std::printf("OpenDVS v%s\n", dvs::kVersionString);
+        std::printf("NetAudioVS v%s\n", dvs::kVersionString);
         return 0;
     }
     if (command == "--help" || command == "-h" || command == "help") {

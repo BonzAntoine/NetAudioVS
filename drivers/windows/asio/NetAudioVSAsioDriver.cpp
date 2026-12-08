@@ -1,6 +1,6 @@
-// OpenDVS ASIO driver (Windows, user-space COM DLL).
+// NetAudioVS ASIO driver (Windows, user-space COM DLL).
 //
-// Bridges a DAW to the OpenDVS daemon through the shared-memory ring buffer:
+// Bridges a DAW to the NetAudioVS daemon through the shared-memory ring buffer:
 //   host output buffers -> ShmBridge TX ring -> daemon -> AES67 network
 //   AES67 network -> daemon -> ShmBridge RX ring -> host input buffers
 //
@@ -35,7 +35,7 @@ constexpr CLSID kClsidAsioDriver = {
 // through HKLM\SOFTWARE\ASIO\<name>\CLSID.
 constexpr CLSID kIidAsioDriver = {
     0x6f2a9c41, 0x3d5b, 0x4e7a, {0x8c, 0x19, 0x2b, 0x4e, 0x6d, 0x8a, 0x0f, 0x31}};
-constexpr char kDriverName[] = "OpenDVS ASIO";
+constexpr char kDriverName[] = "NetAudioVS ASIO";
 HINSTANCE g_module = nullptr;
 
 
@@ -54,10 +54,10 @@ inline int32_t float_to_int32(float v) {
     return static_cast<int32_t>(std::llround(static_cast<double>(v) * 2147483647.0));
 }
 
-class OpenDvsAsioDriver : public IASIO {
+class NetAudioVSAsioDriver : public IASIO {
 public:
-    OpenDvsAsioDriver() = default;
-    ~OpenDvsAsioDriver() { disposeBuffers(); }
+    NetAudioVSAsioDriver() = default;
+    ~NetAudioVSAsioDriver() { disposeBuffers(); }
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
         if (!ppv) return E_POINTER;
@@ -106,7 +106,7 @@ private:
     void connect_shm(bool refresh = false);
 
     ULONG ref_count_ = 1;
-    std::string error_message_ = "OpenDVS ASIO: not initialised";
+    std::string error_message_ = "NetAudioVS ASIO: not initialised";
     std::string driver_name_ = kDriverName;
 
     dvs::ShmBridge shm_;
@@ -157,7 +157,7 @@ public:
     HRESULT STDMETHODCALLTYPE CreateInstance(LPUNKNOWN outer, REFIID riid, void** pv) override {
         if (outer) return CLASS_E_NOAGGREGATION;
         if (!pv) return E_POINTER;
-        auto* driver = new OpenDvsAsioDriver();
+        auto* driver = new NetAudioVSAsioDriver();
         const HRESULT hr = driver->QueryInterface(riid, pv);
         driver->Release();
         return hr;
@@ -170,7 +170,7 @@ private:
 
 // ------------------------------------------------------------------ Driver --
 
-void OpenDvsAsioDriver::connect_shm(bool refresh) {
+void NetAudioVSAsioDriver::connect_shm(bool refresh) {
     if (shm_connected_ && !refresh && shm_.session_id() == shm_session_id_) return;
     if (!shm_.attach()) {
         shm_connected_ = false;
@@ -183,25 +183,25 @@ void OpenDvsAsioDriver::connect_shm(bool refresh) {
     if (shm_.rx_channels() > 0) input_channels_ = shm_.rx_channels();
 }
 
-ASIOBool OpenDvsAsioDriver::init(void*) {
+ASIOBool NetAudioVSAsioDriver::init(void*) {
     connect_shm(true);
     if (!shm_connected_) {
-        error_message_ = "OpenDVS daemon not running (shared memory not available)";
+        error_message_ = "NetAudioVS daemon not running (shared memory not available)";
         return ASIOFalse;
     }
-    error_message_ = "OpenDVS ASIO: ok";
+    error_message_ = "NetAudioVS ASIO: ok";
     return ASIOTrue;
 }
 
-void OpenDvsAsioDriver::getDriverName(char* name) {
+void NetAudioVSAsioDriver::getDriverName(char* name) {
     std::snprintf(name, 32, "%s", driver_name_.c_str());
 }
-long OpenDvsAsioDriver::getDriverVersion() { return 0x00010000L; }
-void OpenDvsAsioDriver::getErrorMessage(char* string) {
+long NetAudioVSAsioDriver::getDriverVersion() { return 0x00010000L; }
+void NetAudioVSAsioDriver::getErrorMessage(char* string) {
     std::snprintf(string, 124, "%s", error_message_.c_str());
 }
 
-ASIOError OpenDvsAsioDriver::start() {
+ASIOError NetAudioVSAsioDriver::start() {
     if (!callbacks_) return ASE_NotPresent;
     if (started_) return ASE_OK;
     if (timer_thread_.joinable()) timer_thread_.join();
@@ -210,30 +210,30 @@ ASIOError OpenDvsAsioDriver::start() {
     toggle_.store(0);
     timer_stop_.store(false);
     started_ = true;
-    timer_thread_ = std::thread(&OpenDvsAsioDriver::timer_loop, this);
+    timer_thread_ = std::thread(&NetAudioVSAsioDriver::timer_loop, this);
     return ASE_OK;
 }
 
-ASIOError OpenDvsAsioDriver::stop() {
+ASIOError NetAudioVSAsioDriver::stop() {
     started_ = false;
     timer_stop_.store(true);
     if (timer_thread_.joinable()) timer_thread_.join();
     return ASE_OK;
 }
 
-ASIOError OpenDvsAsioDriver::getChannels(long* in, long* out) {
+ASIOError NetAudioVSAsioDriver::getChannels(long* in, long* out) {
     if (!in || !out) return ASE_InvalidParameter;
     if (!started_) connect_shm(true);
     *in = input_channels_;
     *out = output_channels_;
     return ASE_OK;
 }
-ASIOError OpenDvsAsioDriver::getLatencies(long* in, long* out) {
+ASIOError NetAudioVSAsioDriver::getLatencies(long* in, long* out) {
     if (!in || !out) return ASE_InvalidParameter;
     *in = *out = buffer_size_;
     return ASE_OK;
 }
-ASIOError OpenDvsAsioDriver::getBufferSize(long* min, long* max, long* preferred, long* granularity) {
+ASIOError NetAudioVSAsioDriver::getBufferSize(long* min, long* max, long* preferred, long* granularity) {
     if (!min || !max || !preferred || !granularity) return ASE_InvalidParameter;
     *min = kMinBufferSize;
     *max = kMaxBufferSize;
@@ -241,16 +241,16 @@ ASIOError OpenDvsAsioDriver::getBufferSize(long* min, long* max, long* preferred
     *granularity = 0;
     return ASE_OK;
 }
-ASIOError OpenDvsAsioDriver::canSampleRate(ASIOSampleRate rate) {
+ASIOError NetAudioVSAsioDriver::canSampleRate(ASIOSampleRate rate) {
     // AES67 interoperability with Dante runs at 48 kHz (see README protocol scope).
     return rate == 48000.0 ? ASE_OK : ASE_NoClock;
 }
-ASIOError OpenDvsAsioDriver::getSampleRate(ASIOSampleRate* rate) {
+ASIOError NetAudioVSAsioDriver::getSampleRate(ASIOSampleRate* rate) {
     if (!rate) return ASE_InvalidParameter;
     *rate = sample_rate_;
     return ASE_OK;
 }
-ASIOError OpenDvsAsioDriver::setSampleRate(ASIOSampleRate rate) {
+ASIOError NetAudioVSAsioDriver::setSampleRate(ASIOSampleRate rate) {
     if (canSampleRate(rate) != ASE_OK) return ASE_NoClock;
     if (sample_rate_ != rate) {
         sample_rate_ = rate;
@@ -258,18 +258,18 @@ ASIOError OpenDvsAsioDriver::setSampleRate(ASIOSampleRate rate) {
     }
     return ASE_OK;
 }
-ASIOError OpenDvsAsioDriver::getClockSources(ASIOClockSource* clocks, long* count) {
+ASIOError NetAudioVSAsioDriver::getClockSources(ASIOClockSource* clocks, long* count) {
     if (!clocks || !count) return ASE_InvalidParameter;
     clocks[0].index = 0;
     clocks[0].associatedChannel = -1;
     clocks[0].associatedGroup = -1;
     clocks[0].isCurrentSource = ASIOTrue;
-    std::snprintf(clocks[0].name, sizeof(clocks[0].name), "OpenDVS (PTP)");
+    std::snprintf(clocks[0].name, sizeof(clocks[0].name), "NetAudioVS (PTP)");
     *count = 1;
     return ASE_OK;
 }
-ASIOError OpenDvsAsioDriver::setClockSource(long ref) { return ref == 0 ? ASE_OK : ASE_NotPresent; }
-ASIOError OpenDvsAsioDriver::getSamplePosition(ASIOSamples* pos, ASIOTimeStamp* stamp) {
+ASIOError NetAudioVSAsioDriver::setClockSource(long ref) { return ref == 0 ? ASE_OK : ASE_NotPresent; }
+ASIOError NetAudioVSAsioDriver::getSamplePosition(ASIOSamples* pos, ASIOTimeStamp* stamp) {
     if (!pos || !stamp) return ASE_InvalidParameter;
     const long long n = sample_position_.load();
     pos->hi = static_cast<unsigned long>(n >> 32);
@@ -279,7 +279,7 @@ ASIOError OpenDvsAsioDriver::getSamplePosition(ASIOSamples* pos, ASIOTimeStamp* 
     stamp->lo = static_cast<unsigned long>(ns & 0xffffffffULL);
     return ASE_OK;
 }
-ASIOError OpenDvsAsioDriver::getChannelInfo(ASIOChannelInfo* info) {
+ASIOError NetAudioVSAsioDriver::getChannelInfo(ASIOChannelInfo* info) {
     if (!info) return ASE_InvalidParameter;
     const long limit = info->isInput ? input_channels_ : output_channels_;
     if (info->channel < 0 || info->channel >= limit) return ASE_InvalidParameter;
@@ -291,7 +291,7 @@ ASIOError OpenDvsAsioDriver::getChannelInfo(ASIOChannelInfo* info) {
 }
 
 
-ASIOError OpenDvsAsioDriver::createBuffers(ASIOBufferInfo* infos, long count, long frames,
+ASIOError NetAudioVSAsioDriver::createBuffers(ASIOBufferInfo* infos, long count, long frames,
                                             ASIOCallbacks* callbacks) {
     if (!infos || !callbacks || count <= 0 || frames < kMinBufferSize || frames > kMaxBufferSize)
         return ASE_InvalidParameter;
@@ -330,7 +330,7 @@ ASIOError OpenDvsAsioDriver::createBuffers(ASIOBufferInfo* infos, long count, lo
     return ASE_OK;
 }
 
-ASIOError OpenDvsAsioDriver::disposeBuffers() {
+ASIOError NetAudioVSAsioDriver::disposeBuffers() {
     stop();
     callbacks_ = nullptr;
     shm_.detach();
@@ -341,14 +341,14 @@ ASIOError OpenDvsAsioDriver::disposeBuffers() {
     interleaved_scratch_.clear();
     return ASE_OK;
 }
-ASIOError OpenDvsAsioDriver::controlPanel() { return ASE_OK; }
-ASIOError OpenDvsAsioDriver::future(long selector, void*) {
+ASIOError NetAudioVSAsioDriver::controlPanel() { return ASE_OK; }
+ASIOError NetAudioVSAsioDriver::future(long selector, void*) {
     return (selector == kAsioCanTimeInfo || selector == kAsioEnableTimeCodeRead ||
             selector == kAsioDisableTimeCodeRead) ? ASE_SUCCESS : ASE_NotPresent;
 }
-ASIOError OpenDvsAsioDriver::outputReady() { return ASE_OK; }
+ASIOError NetAudioVSAsioDriver::outputReady() { return ASE_OK; }
 
-void OpenDvsAsioDriver::timer_loop() {
+void NetAudioVSAsioDriver::timer_loop() {
     ::timeBeginPeriod(1);
     ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
@@ -389,7 +389,7 @@ void OpenDvsAsioDriver::timer_loop() {
 }
 
 
-void OpenDvsAsioDriver::handle_buffer_switch(long) {
+void NetAudioVSAsioDriver::handle_buffer_switch(long) {
     if (!callbacks_) return;
     // ASIO: bufferSwitch(index) tells the host to read input[index] and fill
     // output[index]. So consume the output the host filled for `index`, fill
@@ -447,7 +447,7 @@ void OpenDvsAsioDriver::handle_buffer_switch(long) {
 
 // ------------------------------------------------------------------ Exports --
 
-// Exports are listed in OpenDVSAsio.def; definitions must match the SDK/COM
+// Exports are listed in NetAudioVSAsio.def; definitions must match the SDK/COM
 // declarations exactly to avoid a linkage clash with <objbase.h>.
 STDAPI DllGetClassObject(REFCLSID clsid, REFIID riid, LPVOID* pv) {
     if (!pv) return E_POINTER;
@@ -491,21 +491,21 @@ extern "C" __declspec(dllexport) HRESULT __stdcall DllRegisterServer() {
     const wchar_t* inproc_path =
         L"CLSID\\{6F2A9C41-3D5B-4E7A-8C19-2B4E6D8A0F31}\\InProcServer32";
     if (!write_reg(HKEY_CLASSES_ROOT, clsid_path)) return E_FAIL;
-    set_reg_sz(HKEY_CLASSES_ROOT, clsid_path, nullptr, L"OpenDVS ASIO Driver");
+    set_reg_sz(HKEY_CLASSES_ROOT, clsid_path, nullptr, L"NetAudioVS ASIO Driver");
     if (!write_reg(HKEY_CLASSES_ROOT, inproc_path)) return E_FAIL;
     set_reg_sz(HKEY_CLASSES_ROOT, inproc_path, nullptr, module);
     set_reg_sz(HKEY_CLASSES_ROOT, inproc_path, L"ThreadingModel", L"Apartment");
 
-    if (!write_reg(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ASIO\\OpenDVS ASIO")) return E_FAIL;
-    set_reg_sz(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ASIO\\OpenDVS ASIO", L"CLSID",
+    if (!write_reg(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ASIO\\NetAudioVS ASIO")) return E_FAIL;
+    set_reg_sz(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ASIO\\NetAudioVS ASIO", L"CLSID",
                L"{6F2A9C41-3D5B-4E7A-8C19-2B4E6D8A0F31}");
-    set_reg_sz(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ASIO\\OpenDVS ASIO", L"Description",
-               L"OpenDVS ASIO Driver");
+    set_reg_sz(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ASIO\\NetAudioVS ASIO", L"Description",
+               L"NetAudioVS ASIO Driver");
     return S_OK;
 }
 
 extern "C" __declspec(dllexport) HRESULT __stdcall DllUnregisterServer() {
-    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ASIO\\OpenDVS ASIO");
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ASIO\\NetAudioVS ASIO");
     RegDeleteTreeW(HKEY_CLASSES_ROOT,
                    L"CLSID\\{6F2A9C41-3D5B-4E7A-8C19-2B4E6D8A0F31}");
     return S_OK;

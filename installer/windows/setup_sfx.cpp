@@ -50,26 +50,26 @@ void delete_tree(const std::wstring& dir) {
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int show) {
     HRSRC res = FindResourceW(inst, MAKEINTRESOURCEW(kPayloadResId), RT_RCDATA);
     if (!res) {
-        MessageBoxW(nullptr, L"Installer payload missing.", L"OpenDVS Setup", MB_ICONERROR);
+        MessageBoxW(nullptr, L"Installer payload missing.", L"NetAudioVS Setup", MB_ICONERROR);
         return 1;
     }
     HGLOBAL loaded = LoadResource(inst, res);
     DWORD size = SizeofResource(inst, res);
     const void* data = loaded ? LockResource(loaded) : nullptr;
     if (!data || size == 0) {
-        MessageBoxW(nullptr, L"Failed to load installer payload.", L"OpenDVS Setup", MB_ICONERROR);
+        MessageBoxW(nullptr, L"Failed to load installer payload.", L"NetAudioVS Setup", MB_ICONERROR);
         return 1;
     }
 
     wchar_t tempRoot[MAX_PATH]{};
     GetTempPathW(MAX_PATH, tempRoot);
-    std::wstring workDir = std::wstring(tempRoot) + L"OpenDVS_Setup_" + std::to_wstring(GetCurrentProcessId());
+    std::wstring workDir = std::wstring(tempRoot) + L"NetAudioVS_Setup_" + std::to_wstring(GetCurrentProcessId());
     CreateDirectoryW(workDir.c_str(), nullptr);
 
     std::wstring zipPath = workDir + L"\\payload.zip";
     HANDLE f = CreateFileW(zipPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) {
-        MessageBoxW(nullptr, L"Cannot write temporary installer files.", L"OpenDVS Setup", MB_ICONERROR);
+        MessageBoxW(nullptr, L"Cannot write temporary installer files.", L"NetAudioVS Setup", MB_ICONERROR);
         delete_tree(workDir);
         return 1;
     }
@@ -77,7 +77,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int show) {
     BOOL wrote = WriteFile(f, data, size, &written, nullptr);
     CloseHandle(f);
     if (!wrote || written != size) {
-        MessageBoxW(nullptr, L"Failed writing temporary archive.", L"OpenDVS Setup", MB_ICONERROR);
+        MessageBoxW(nullptr, L"Failed writing temporary archive.", L"NetAudioVS Setup", MB_ICONERROR);
         delete_tree(workDir);
         return 1;
     }
@@ -91,9 +91,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int show) {
     }
     DeleteFileW(zipPath.c_str());
 
-    std::wstring uiExe = workDir + L"\\opendvs_setup_ui.exe";
+    std::wstring uiExe = workDir + L"\\netaudiovs_setup_ui.exe";
     if (extRc != 0 || GetFileAttributesW(uiExe.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        MessageBoxW(nullptr, L"Failed to extract OpenDVS installer package.", L"OpenDVS Setup", MB_ICONERROR);
+        MessageBoxW(nullptr, L"Failed to extract NetAudioVS installer package.", L"NetAudioVS Setup", MB_ICONERROR);
         delete_tree(workDir);
         return 1;
     }

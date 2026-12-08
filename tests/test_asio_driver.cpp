@@ -80,10 +80,10 @@ const CLSID kDriverClsid = {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: test_asio_driver <OpenDVS_ASIO.dll>\n");
+        std::fprintf(stderr, "usage: test_asio_driver <NetAudioVS_ASIO.dll>\n");
         return 2;
     }
-    ::_putenv_s("OPENDVS_SHM_NAME", "OpenDVSShmTestAsio");
+    ::_putenv_s("NETAUDIOVS_SHM_NAME", "NetAudioVSShmTestAsio");
 
     // Stand in for the daemon: create the shared segment the driver attaches to.
     dvs::ShmBridge daemon;

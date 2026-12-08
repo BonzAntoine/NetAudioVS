@@ -1,4 +1,4 @@
-// OpenDVS Windows Automated Setup UI (also supports /S silent mode).
+// NetAudioVS Windows Automated Setup UI (also supports /S silent mode).
 #ifndef UNICODE
   #define UNICODE
 #endif
@@ -129,7 +129,7 @@ bool create_shortcut(const std::wstring& lnkPath, const std::wstring& target, co
     }
     psl->SetPath(target.c_str());
     psl->SetWorkingDirectory(workDir.c_str());
-    psl->SetDescription(L"OpenDVS AES67 Virtual Soundcard Control Panel");
+    psl->SetDescription(L"NetAudioVS AES67 Virtual Soundcard Control Panel");
 
     IPersistFile* ppf = nullptr;
     bool ok = false;
@@ -187,12 +187,12 @@ void run_installation(InstallOptions opts) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
     const std::wstring src = exe_dir();
-    const std::wstring installDir = L"C:\\Program Files\\OpenDVS";
+    const std::wstring installDir = L"C:\\Program Files\\NetAudioVS";
     const std::wstring wdmDst = installDir + L"\\wdm";
 
-    post_log(L"Stopping any running OpenDVS processes...");
-    run_cmd_capture(L"taskkill /F /IM OpenDVSControl.exe");
-    run_cmd_capture(L"taskkill /F /IM opendvs.exe");
+    post_log(L"Stopping any running NetAudioVS processes...");
+    run_cmd_capture(L"taskkill /F /IM NetAudioVSControl.exe");
+    run_cmd_capture(L"taskkill /F /IM netaudiovs.exe");
     post_progress(10);
 
     CreateDirectoryW(installDir.c_str(), nullptr);
@@ -201,19 +201,19 @@ void run_installation(InstallOptions opts) {
     bool ok = true;
     post_log(L"Copying files to " + installDir + L"...");
     if (opts.install_core) {
-        ok &= copy_req(src + L"\\opendvs.exe", installDir + L"\\opendvs.exe");
-        ok &= copy_req(src + L"\\OpenDVSControl.exe", installDir + L"\\OpenDVSControl.exe");
+        ok &= copy_req(src + L"\\netaudiovs.exe", installDir + L"\\netaudiovs.exe");
+        ok &= copy_req(src + L"\\NetAudioVSControl.exe", installDir + L"\\NetAudioVSControl.exe");
     }
     if (opts.install_asio) {
-        ok &= copy_req(src + L"\\OpenDVS_ASIO.dll", installDir + L"\\OpenDVS_ASIO.dll");
+        ok &= copy_req(src + L"\\NetAudioVS_ASIO.dll", installDir + L"\\NetAudioVS_ASIO.dll");
     }
     if (opts.install_wdm) {
-        ok &= copy_req(src + L"\\opendvs_wdm_setup.exe", installDir + L"\\opendvs_wdm_setup.exe");
+        ok &= copy_req(src + L"\\netaudiovs_wdm_setup.exe", installDir + L"\\netaudiovs_wdm_setup.exe");
         ok &= copy_req(src + L"\\install_wdm.cmd", installDir + L"\\install_wdm.cmd");
-        ok &= copy_req(resolve_wdm_src(src, L"OpenDVS_WaveRT.sys"), wdmDst + L"\\OpenDVS_WaveRT.sys");
-        ok &= copy_req(resolve_wdm_src(src, L"OpenDVS_WaveRT.inf"), wdmDst + L"\\OpenDVS_WaveRT.inf");
-        ok &= copy_req(resolve_wdm_src(src, L"opendvs_wavert.cat"), wdmDst + L"\\opendvs_wavert.cat");
-        ok &= copy_req(resolve_wdm_src(src, L"OpenDVS_Test.cer"), wdmDst + L"\\OpenDVS_Test.cer");
+        ok &= copy_req(resolve_wdm_src(src, L"NetAudioVS_WaveRT.sys"), wdmDst + L"\\NetAudioVS_WaveRT.sys");
+        ok &= copy_req(resolve_wdm_src(src, L"NetAudioVS_WaveRT.inf"), wdmDst + L"\\NetAudioVS_WaveRT.inf");
+        ok &= copy_req(resolve_wdm_src(src, L"netaudiovs_wavert.cat"), wdmDst + L"\\netaudiovs_wavert.cat");
+        ok &= copy_req(resolve_wdm_src(src, L"NetAudioVS_Test.cer"), wdmDst + L"\\NetAudioVS_Test.cer");
     }
     copy_req(src + L"\\uninstall.cmd", installDir + L"\\uninstall.cmd");
     post_progress(35);
@@ -226,38 +226,38 @@ void run_installation(InstallOptions opts) {
     }
 
     if (opts.install_asio) {
-        post_log(L"Registering ASIO driver (OpenDVS_ASIO.dll)...");
-        DWORD rc = run_cmd_capture(L"regsvr32 /s \"" + installDir + L"\\OpenDVS_ASIO.dll\"");
+        post_log(L"Registering ASIO driver (NetAudioVS_ASIO.dll)...");
+        DWORD rc = run_cmd_capture(L"regsvr32 /s \"" + installDir + L"\\NetAudioVS_ASIO.dll\"");
         post_log(rc == 0 ? L"ASIO driver registered." : L"WARNING: regsvr32 returned " + std::to_wstring(rc));
     }
     post_progress(50);
 
     if (opts.create_shortcuts && opts.install_core) {
         post_log(L"Adding Windows Firewall rule and shortcuts...");
-        run_cmd_capture(L"netsh advfirewall firewall delete rule name=\"OpenDVS AES67 Daemon\"");
-        run_cmd_capture(L"netsh advfirewall firewall add rule name=\"OpenDVS AES67 Daemon\" dir=in action=allow program=\"" +
-                        installDir + L"\\opendvs.exe\" enable=yes profile=any");
+        run_cmd_capture(L"netsh advfirewall firewall delete rule name=\"NetAudioVS AES67 Daemon\"");
+        run_cmd_capture(L"netsh advfirewall firewall add rule name=\"NetAudioVS AES67 Daemon\" dir=in action=allow program=\"" +
+                        installDir + L"\\netaudiovs.exe\" enable=yes profile=any");
 
         wchar_t pubDesktop[MAX_PATH]{};
         if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_COMMON_DESKTOPDIRECTORY, nullptr, 0, pubDesktop))) {
-            create_shortcut(std::wstring(pubDesktop) + L"\\OpenDVS Control.lnk",
-                            installDir + L"\\OpenDVSControl.exe", installDir);
+            create_shortcut(std::wstring(pubDesktop) + L"\\NetAudioVS Control.lnk",
+                            installDir + L"\\NetAudioVSControl.exe", installDir);
         }
         wchar_t startMenu[MAX_PATH]{};
         if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_COMMON_PROGRAMS, nullptr, 0, startMenu))) {
-            std::wstring smDir = std::wstring(startMenu) + L"\\OpenDVS";
+            std::wstring smDir = std::wstring(startMenu) + L"\\NetAudioVS";
             CreateDirectoryW(smDir.c_str(), nullptr);
-            create_shortcut(smDir + L"\\OpenDVS Control.lnk",
-                            installDir + L"\\OpenDVSControl.exe", installDir);
-            create_shortcut(smDir + L"\\Uninstall OpenDVS.lnk",
+            create_shortcut(smDir + L"\\NetAudioVS Control.lnk",
+                            installDir + L"\\NetAudioVSControl.exe", installDir);
+            create_shortcut(smDir + L"\\Uninstall NetAudioVS.lnk",
                             installDir + L"\\uninstall.cmd", installDir);
         }
     }
 
-    const std::wstring uninstKey = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OpenDVS";
-    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayName", L"OpenDVS Virtual Soundcard (ASIO + WDM + WASAPI)");
-    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"Publisher", L"OpenDVS");
-    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayVersion", L"0.3.12");
+    const std::wstring uninstKey = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NetAudioVS";
+    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayName", L"NetAudioVS Virtual Soundcard (ASIO + WDM + WASAPI)");
+    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"Publisher", L"NetAudioVS");
+    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayVersion", L"0.4.0");
     set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"InstallLocation", installDir);
     set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"UninstallString", L"\"" + installDir + L"\\uninstall.cmd\"");
     set_reg_dword(HKEY_LOCAL_MACHINE, uninstKey, L"NoModify", 1);
@@ -266,24 +266,24 @@ void run_installation(InstallOptions opts) {
 
     int doneCode = 0; // 0 = complete, 2 = reboot required for WDM RunOnce, 1 = warning/error
     if (opts.install_wdm) {
-        post_log(L"Importing OpenDVS Test Signing certificate...");
-        run_cmd_capture(L"certutil -addstore -f Root \"" + wdmDst + L"\\OpenDVS_Test.cer\"");
-        run_cmd_capture(L"certutil -addstore -f TrustedPublisher \"" + wdmDst + L"\\OpenDVS_Test.cer\"");
+        post_log(L"Importing NetAudioVS Test Signing certificate...");
+        run_cmd_capture(L"certutil -addstore -f Root \"" + wdmDst + L"\\NetAudioVS_Test.cer\"");
+        run_cmd_capture(L"certutil -addstore -f TrustedPublisher \"" + wdmDst + L"\\NetAudioVS_Test.cer\"");
         post_progress(80);
 
         if (is_testsigning_enabled()) {
             post_log(L"Test Signing is active. Installing WDM WaveRT virtual audio device...");
             std::wstring wdmOut;
             DWORD wdmRc = run_cmd_capture(
-                L"\"" + installDir + L"\\opendvs_wdm_setup.exe\" install \"" +
-                wdmDst + L"\\OpenDVS_WaveRT.inf\" ROOT\\OpenDVS_WaveRT",
+                L"\"" + installDir + L"\\netaudiovs_wdm_setup.exe\" install \"" +
+                wdmDst + L"\\NetAudioVS_WaveRT.inf\" ROOT\\NetAudioVS_WaveRT",
                 &wdmOut);
             if (!wdmOut.empty()) post_log(wdmOut);
             if (wdmRc == 0 || wdmRc == ERROR_SUCCESS_REBOOT_REQUIRED) {
                 post_log(L"WDM WaveRT driver installed successfully!");
                 if (wdmRc == ERROR_SUCCESS_REBOOT_REQUIRED) doneCode = 2;
             } else {
-                post_log(L"ERROR: opendvs_wdm_setup returned " + std::to_wstring(wdmRc));
+                post_log(L"ERROR: netaudiovs_wdm_setup returned " + std::to_wstring(wdmRc));
                 doneCode = 1;
             }
         } else {
@@ -294,13 +294,13 @@ void run_installation(InstallOptions opts) {
             if (bcdRc == 0) {
                 set_reg_sz(HKEY_LOCAL_MACHINE,
                            L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
-                           L"OpenDVS_FinishWDM",
+                           L"NetAudioVS_FinishWDM",
                            L"\"" + installDir + L"\\install_wdm.cmd\"");
                 post_log(L"Test Signing enabled. WDM driver setup is scheduled automatically after reboot.");
                 doneCode = 2;
             } else {
                 post_log(L"WARNING: Could not enable Test Signing (Secure Boot may be ON in BIOS/UEFI).");
-                post_log(L"OpenDVS Control and ASIO Driver are installed and ready. Disable Secure Boot and run:");
+                post_log(L"NetAudioVS Control and ASIO Driver are installed and ready. Disable Secure Boot and run:");
                 post_log(L"  \"" + installDir + L"\\install_wdm.cmd\"");
                 doneCode = 1;
             }
@@ -345,9 +345,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return c;
         };
         mk(L"STATIC", L"Select components to install automatically:", 0, 16, 14, 480, 20, 0);
-        g_chkCore = mk(L"BUTTON", L"OpenDVS Control Panel, WASAPI Bridge & AES67 Daemon (C:\\Program Files\\OpenDVS)", BS_AUTOCHECKBOX, 20, 38, 480, 22, ID_CHK_CORE);
-        g_chkAsio = mk(L"BUTTON", L"OpenDVS ASIO Driver (for Reaper, Cubase, Studio One, etc.)", BS_AUTOCHECKBOX, 20, 62, 480, 22, ID_CHK_ASIO);
-        g_chkWdm = mk(L"BUTTON", L"OpenDVS WDM WaveRT Driver (Windows Sound / OBS / Browser)", BS_AUTOCHECKBOX, 20, 86, 480, 22, ID_CHK_WDM);
+        g_chkCore = mk(L"BUTTON", L"NetAudioVS Control Panel, WASAPI Bridge & AES67 Daemon (C:\\Program Files\\NetAudioVS)", BS_AUTOCHECKBOX, 20, 38, 480, 22, ID_CHK_CORE);
+        g_chkAsio = mk(L"BUTTON", L"NetAudioVS ASIO Driver (for Reaper, Cubase, Studio One, etc.)", BS_AUTOCHECKBOX, 20, 62, 480, 22, ID_CHK_ASIO);
+        g_chkWdm = mk(L"BUTTON", L"NetAudioVS WDM WaveRT Driver (Windows Sound / OBS / Browser)", BS_AUTOCHECKBOX, 20, 86, 480, 22, ID_CHK_WDM);
         g_chkShortcut = mk(L"BUTTON", L"Create Desktop/Start Menu Shortcuts & Allow Firewall", BS_AUTOCHECKBOX, 20, 110, 480, 22, ID_CHK_SHORTCUT);
         for (HWND h : {g_chkCore, g_chkAsio, g_chkWdm, g_chkShortcut}) SendMessageW(h, BM_SETCHECK, BST_CHECKED, 0);
 
@@ -361,7 +361,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                    16, 172, 508, 170, ID_LOG);
         g_btnInstall = mk(L"BUTTON", L"Install", BS_DEFPUSHBUTTON, 344, 354, 86, 28, ID_BTN_INSTALL);
         g_btnClose = mk(L"BUTTON", L"Close", 0, 438, 354, 86, 28, ID_BTN_CLOSE);
-        append_log(L"Ready to install OpenDVS.\r\n");
+        append_log(L"Ready to install NetAudioVS.\r\n");
         return 0;
     }
     case WM_COMMAND: {
@@ -400,19 +400,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == 2) {
             const int ans = MessageBoxW(
                 hwnd,
-                L"OpenDVS Control & ASIO are installed.\n\n"
+                L"NetAudioVS Control & ASIO are installed.\n\n"
                 L"Test Signing Mode was enabled for the WDM driver, and WDM setup will finish automatically after restart.\n\n"
                 L"Restart your computer now?",
-                L"OpenDVS Setup",
+                L"NetAudioVS Setup",
                 MB_YESNO | MB_ICONQUESTION);
             if (ans == IDYES) {
                 trigger_reboot();
                 DestroyWindow(hwnd);
             }
         } else if (wp == 0) {
-            MessageBoxW(hwnd, L"OpenDVS installation completed successfully!", L"OpenDVS Setup", MB_OK | MB_ICONINFORMATION);
+            MessageBoxW(hwnd, L"NetAudioVS installation completed successfully!", L"NetAudioVS Setup", MB_OK | MB_ICONINFORMATION);
         } else {
-            MessageBoxW(hwnd, L"Installation finished with warnings/errors. Check the log for details.", L"OpenDVS Setup", MB_OK | MB_ICONWARNING);
+            MessageBoxW(hwnd, L"Installation finished with warnings/errors. Check the log for details.", L"NetAudioVS Setup", MB_OK | MB_ICONWARNING);
         }
         return 0;
     }
@@ -449,11 +449,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int show) {
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon = bigIcon ? bigIcon : LoadIconW(nullptr, IDI_APPLICATION);
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
-    wc.lpszClassName = L"OpenDVSSetupWnd";
+    wc.lpszClassName = L"NetAudioVSSetupWnd";
     RegisterClassW(&wc);
 
     g_wnd = CreateWindowExW(
-        0, wc.lpszClassName, L"OpenDVS Setup (x64)",
+        0, wc.lpszClassName, L"NetAudioVS Setup (x64)",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, 556, 430,
         nullptr, nullptr, inst, nullptr);

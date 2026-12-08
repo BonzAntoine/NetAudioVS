@@ -28,7 +28,7 @@ WdmBridge::~WdmBridge() { close(); }
 bool WdmBridge::open() {
     if (handle_ != nullptr) return true;
     HANDLE h = ::CreateFileA(
-        OPENDVS_WDM_USER_PATH,
+        NETAUDIOVS_WDM_USER_PATH,
         GENERIC_READ | GENERIC_WRITE,
         0,
         nullptr,
@@ -39,9 +39,9 @@ bool WdmBridge::open() {
         return false;
     }
     handle_ = static_cast<void*>(h);
-    const size_t maxPayload = static_cast<size_t>(OPENDVS_WDM_MAX_FRAMES) *
-                              OPENDVS_WDM_MAX_CHANNELS * sizeof(int32_t);
-    const size_t maxHeader = std::max(sizeof(OpenDvsWdmExchangeRequest), sizeof(OpenDvsWdmExchangeReply));
+    const size_t maxPayload = static_cast<size_t>(NETAUDIOVS_WDM_MAX_FRAMES) *
+                              NETAUDIOVS_WDM_MAX_CHANNELS * sizeof(int32_t);
+    const size_t maxHeader = std::max(sizeof(NetAudioVSWdmExchangeRequest), sizeof(NetAudioVSWdmExchangeReply));
     ioctl_buf_.resize(maxHeader + maxPayload);
     return true;
 }
@@ -65,25 +65,25 @@ bool WdmBridge::exchange(const float* rx_interleaved,
     if (render_active_out) *render_active_out = false;
     if (handle_ == nullptr) return false;
 
-    const uint32_t clampedRxFrames = std::min<uint32_t>(rx_frames, OPENDVS_WDM_MAX_FRAMES);
-    const uint16_t clampedRxCh = std::min<uint16_t>(rx_channels, OPENDVS_WDM_MAX_CHANNELS);
-    const uint32_t clampedTxFrames = std::min<uint32_t>(max_tx_frames, OPENDVS_WDM_MAX_FRAMES);
+    const uint32_t clampedRxFrames = std::min<uint32_t>(rx_frames, NETAUDIOVS_WDM_MAX_FRAMES);
+    const uint16_t clampedRxCh = std::min<uint16_t>(rx_channels, NETAUDIOVS_WDM_MAX_CHANNELS);
+    const uint32_t clampedTxFrames = std::min<uint32_t>(max_tx_frames, NETAUDIOVS_WDM_MAX_FRAMES);
 
-    const size_t inBytes = sizeof(OpenDvsWdmExchangeRequest) +
+    const size_t inBytes = sizeof(NetAudioVSWdmExchangeRequest) +
         static_cast<size_t>(clampedRxFrames) * clampedRxCh * sizeof(int32_t);
-    const size_t outCap = sizeof(OpenDvsWdmExchangeReply) +
-        static_cast<size_t>(clampedTxFrames) * OPENDVS_WDM_MAX_CHANNELS * sizeof(int32_t);
+    const size_t outCap = sizeof(NetAudioVSWdmExchangeReply) +
+        static_cast<size_t>(clampedTxFrames) * NETAUDIOVS_WDM_MAX_CHANNELS * sizeof(int32_t);
     const size_t needed = std::max(inBytes, outCap);
     if (ioctl_buf_.size() < needed) ioctl_buf_.resize(needed);
 
-    auto* req = reinterpret_cast<OpenDvsWdmExchangeRequest*>(ioctl_buf_.data());
-    req->version = OPENDVS_WDM_IOCTL_VERSION;
+    auto* req = reinterpret_cast<NetAudioVSWdmExchangeRequest*>(ioctl_buf_.data());
+    req->version = NETAUDIOVS_WDM_IOCTL_VERSION;
     req->rx_frames = (rx_interleaved && clampedRxCh > 0) ? clampedRxFrames : 0;
     req->rx_channels = (rx_interleaved && clampedRxCh > 0) ? clampedRxCh : 0;
     req->max_tx_frames = static_cast<unsigned short>(tx_interleaved ? clampedTxFrames : 0);
 
     if (req->rx_frames > 0 && req->rx_channels > 0) {
-        auto* dst = reinterpret_cast<int32_t*>(ioctl_buf_.data() + sizeof(OpenDvsWdmExchangeRequest));
+        auto* dst = reinterpret_cast<int32_t*>(ioctl_buf_.data() + sizeof(NetAudioVSWdmExchangeRequest));
         for (uint32_t f = 0; f < req->rx_frames; ++f) {
             for (uint16_t c = 0; c < req->rx_channels; ++c) {
                 dst[static_cast<size_t>(f) * req->rx_channels + c] =
@@ -95,7 +95,7 @@ bool WdmBridge::exchange(const float* rx_interleaved,
     DWORD bytesReturned = 0;
     if (!::DeviceIoControl(
             static_cast<HANDLE>(handle_),
-            IOCTL_OPENDVS_EXCHANGE_AUDIO,
+            IOCTL_NETAUDIOVS_EXCHANGE_AUDIO,
             ioctl_buf_.data(),
             static_cast<DWORD>(inBytes),
             ioctl_buf_.data(),
@@ -109,15 +109,15 @@ bool WdmBridge::exchange(const float* rx_interleaved,
         return false;
     }
 
-    if (bytesReturned < sizeof(OpenDvsWdmExchangeReply)) return false;
-    const auto* reply = reinterpret_cast<const OpenDvsWdmExchangeReply*>(ioctl_buf_.data());
+    if (bytesReturned < sizeof(NetAudioVSWdmExchangeReply)) return false;
+    const auto* reply = reinterpret_cast<const NetAudioVSWdmExchangeReply*>(ioctl_buf_.data());
     if (render_active_out) *render_active_out = (reply->status.render_active != 0);
 
     if (tx_interleaved && tx_channels > 0 && reply->tx_frames > 0 && reply->tx_channels > 0) {
         const uint32_t copyFrames = std::min<uint32_t>(reply->tx_frames, max_tx_frames);
         const uint16_t copyCh = std::min<uint16_t>(reply->tx_channels, tx_channels);
         const auto* src = reinterpret_cast<const int32_t*>(
-            ioctl_buf_.data() + sizeof(OpenDvsWdmExchangeReply));
+            ioctl_buf_.data() + sizeof(NetAudioVSWdmExchangeReply));
         std::fill_n(tx_interleaved, static_cast<size_t>(max_tx_frames) * tx_channels, 0.0f);
         for (uint32_t f = 0; f < copyFrames; ++f) {
             for (uint16_t c = 0; c < copyCh; ++c) {

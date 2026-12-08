@@ -117,7 +117,7 @@ std::vector<TxFlowConfig> Aes67Engine::plan_tx_flows(uint16_t channels,
     const uint16_t count = static_cast<uint16_t>((channels + per_flow - 1) / per_flow);
     for (uint16_t i = 0; i < count && i < kMaxFlows; ++i) {
         TxFlowConfig flow;
-        flow.name = "OpenDVS-TX-" + std::to_string(i + 1);
+        flow.name = "NetAudioVS-TX-" + std::to_string(i + 1);
         flow.multicast_ip = multicast_prefix + "." + std::to_string(i + 1);
         flow.rtp_port = kDefaultRtpPort;
         flow.start_channel = static_cast<uint16_t>(i * per_flow);
@@ -217,19 +217,19 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
             return false;
         }
         if (wasapi_.self_input_prevented()) {
-            std::printf("  Note: WASAPI In disabled (matches OpenDVS WDM Line input; avoids RX->TX feedback)\n");
+            std::printf("  Note: WASAPI In disabled (matches NetAudioVS WDM Line input; avoids RX->TX feedback)\n");
             std::fflush(stdout);
         }
         if (wasapi_.feedback_prevented()) {
-            if (wasapi_.out_is_opendvs()) {
-                std::printf("  Note: WASAPI Out disabled (target is OpenDVS Speakers; avoids RX->TX feedback)\n");
+            if (wasapi_.out_is_netaudiovs()) {
+                std::printf("  Note: WASAPI Out disabled (target is NetAudioVS Speakers; avoids RX->TX feedback)\n");
             } else {
                 std::printf("  Note: WASAPI Out disabled (matches WASAPI In Loopback; avoids feedback)\n");
             }
             std::fflush(stdout);
         }
-        if (wdm_.is_open() && wc.in_loopback && wasapi_.in_is_opendvs()) {
-            std::printf("  Note: WASAPI In Loopback on OpenDVS ignored while WDM WaveRT is active (avoids +6 dB double-sum)\n");
+        if (wdm_.is_open() && wc.in_loopback && wasapi_.in_is_netaudiovs()) {
+            std::printf("  Note: WASAPI In Loopback on NetAudioVS ignored while WDM WaveRT is active (avoids +6 dB double-sum)\n");
             std::fflush(stdout);
         }
     }
@@ -845,7 +845,7 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
             mix_tx(wdm_tx_block_.data(), wdm_got, got);
         }
         uint32_t wasapi_got = 0;
-        const bool skip_wasapi_dup = wasapi_.in_is_opendvs() && (wdm_.is_open() || !config_.wasapi_in_loopback);
+        const bool skip_wasapi_dup = wasapi_.in_is_netaudiovs() && (wdm_.is_open() || !config_.wasapi_in_loopback);
         if (wasapi_.has_input() && !skip_wasapi_dup) {
             wasapi_got = wasapi_.read_tx(wasapi_tx_block_.data(), frames);
             mix_tx(wasapi_tx_block_.data(), wasapi_got, std::max(got, wdm_got));

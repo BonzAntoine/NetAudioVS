@@ -1,6 +1,6 @@
-# OpenDVS User Guide
+# NetAudioVS User Guide
 
-**OpenDVS** is an open-standard **AES67** virtual soundcard (PTPv2 IEEE 1588-2008, SAP/SDP, and RTP PCM) for **Windows 10/11** and **macOS (>= 12)**. It allows computers to exchange multi-channel audio (`2x2` up to `64x64` @ 48 kHz) over wired Ethernet with other OpenDVS computers or Dante devices that have AES67 mode enabled (such as **Midas M32 + DN32-DANTE**).
+**NetAudioVS** is an open-standard **AES67** virtual soundcard (PTPv2 IEEE 1588-2008, SAP/SDP, and RTP PCM) for **Windows 10/11** and **macOS (>= 12)**. It allows computers to exchange multi-channel audio (`2x2` up to `64x64` @ 48 kHz) over wired Ethernet with other NetAudioVS computers or Dante devices that have AES67 mode enabled (such as **Midas M32 + DN32-DANTE**).
 
 ---
 
@@ -27,17 +27,17 @@
 
 ## 2. Windows Installation
 
-### Installing with `OpenDVS-Setup.exe`
-1. Run **`OpenDVS-Setup.exe`** as Administrator.
+### Installing with `NetAudioVS-Setup.exe`
+1. Run **`NetAudioVS-Setup.exe`** as Administrator.
 2. Select the components you need:
-   - **`OpenDVS Control Panel, WASAPI Bridge & AES67 Daemon` (Required):** Installs the core app and daemon into `C:\Program Files\OpenDVS\`.
-   - **`OpenDVS ASIO Driver`:** For DAWs (Reaper, Cubase, Studio One, Adobe Audition, etc.). **Works without Windows Test Mode.**
-   - **`OpenDVS WDM WaveRT Driver`:** Creates virtual *OpenDVS Speakers* and *OpenDVS Line* endpoints in Windows Sound Settings (for browsers, YouTube, OBS, Zoom, etc.).
-   - **`Create Desktop/Start Menu Shortcuts & Allow Firewall`:** Creates shortcuts and automatically adds the Windows Firewall inbound rule for `opendvs.exe`.
+   - **`NetAudioVS Control Panel, WASAPI Bridge & AES67 Daemon` (Required):** Installs the core app and daemon into `C:\Program Files\NetAudioVS\`.
+   - **`NetAudioVS ASIO Driver`:** For DAWs (Reaper, Cubase, Studio One, Adobe Audition, etc.). **Works without Windows Test Mode.**
+   - **`NetAudioVS WDM WaveRT Driver`:** Creates virtual *NetAudioVS Speakers* and *NetAudioVS Line* endpoints in Windows Sound Settings (for browsers, YouTube, OBS, Zoom, etc.).
+   - **`Create Desktop/Start Menu Shortcuts & Allow Firewall`:** Creates shortcuts and automatically adds the Windows Firewall inbound rule for `netaudiovs.exe`.
 3. Click **Install** and wait for completion.
 
 ### Important Note: Windows Test Signing Mode (WDM Driver Only)
-- Because `OpenDVS_WaveRT.sys` is a kernel-mode driver and is currently signed with a test certificate (`OpenDVS_Test.cer`) rather than a Microsoft Attestation/WHQL signature, Windows requires **Test Signing Mode** only when using the **WDM WaveRT Driver**:
+- Because `NetAudioVS_WaveRT.sys` is a kernel-mode driver and is currently signed with a test certificate (`NetAudioVS_Test.cer`) rather than a Microsoft Attestation/WHQL signature, Windows requires **Test Signing Mode** only when using the **WDM WaveRT Driver**:
   - If **Secure Boot is OFF**, the installer automatically runs `bcdedit /set testsigning on` and prompts you to **Restart** to finish WDM setup.
   - If **Secure Boot is ON**, the installer warns that Test Mode could not be enabled. You can still use **ASIO** and **WASAPI** normally without Test Mode.
 - To turn Test Mode off later (disables WDM virtual soundcard only; ASIO and WASAPI continue to work):
@@ -60,8 +60,8 @@
    sudo ./drivers/macos_hal/install_macos_driver.sh
    ./apps/macos/build_app.sh
    ```
-3. Launch **`apps/macos/OpenDVS.app`** (or copy it to `/Applications`).
-4. The **`OpenDVS`** audio device appears in **System Settings -> Sound** and **Audio MIDI Setup** (16x16 default, automatically resizing to match your `2x2`–`64x64` preset when started).
+3. Launch **`apps/macos/NetAudioVS.app`** (or copy it to `/Applications`).
+4. The **`NetAudioVS`** audio device appears in **System Settings -> Sound** and **Audio MIDI Setup** (16x16 default, automatically resizing to match your `2x2`–`64x64` preset when started).
 
 ---
 
@@ -74,7 +74,7 @@ Dante-Controller-style crosspoint routing matrix:
 - **Columns (Top):** Remote transmitters (**REMOTE TX**) discovered via SAP/SDP (`239.255.255.255:9875`), grouped per flow (up to 8 channels per flow).
 - **Rows (Left):** Local receiver channels (**LOCAL RX `1..N`**), showing a live **mini level meter** on the far left and the patched source label (green = stream online, orange = offline/waiting).
 - **Toolbar Controls:**
-  - **`Auto-follow: ON/OFF`:** Automatically subscribes newly discovered AES67 TX flows to free local RX channels. When OFF, OpenDVS uses your manual crosspoint patches (persisted automatically).
+  - **`Auto-follow: ON/OFF`:** Automatically subscribes newly discovered AES67 TX flows to free local RX channels. When OFF, NetAudioVS uses your manual crosspoint patches (persisted automatically).
   - **`1:1 All`:** Patches all available remote TX channels sequentially (`1->1, 2->2, ...`) to local RX channels.
   - **`Clear All`:** Clears all active RX patches.
   - **`[1:1]` button on each flow header:** Patches that specific flow `1:1` starting at RX 1.
@@ -83,7 +83,7 @@ Dante-Controller-style crosspoint routing matrix:
 
 ### B. Center Pane — Control Panel
 1. **DEVICE**
-   - **`Device name`:** Name advertised on the AES67 network / Dante Controller (default: `OpenDVS`). Editable while `STOPPED`.
+   - **`Device name`:** Name advertised on the AES67 network / Dante Controller (default: `NetAudioVS`). Editable while `STOPPED`.
 2. **NETWORK**
    - Select the **Ethernet interface** connected to the audio LAN, plus a **Refresh** button.
 3. **AUDIO (`AUDIO & WINDOWS BRIDGES`)**
@@ -104,12 +104,12 @@ Dante-Controller-style crosspoint routing matrix:
    - **`Auto-follow discovered AES67 RX flows`:** Synced with the Routing Matrix toolbar toggle.
 6. **CLOCK & STATUS**
    - **PTPv2 Badge:** **`LOCKED`** (green, locked to external Grandmaster), **`LEADER`** (blue, acting as Grandmaster), or **`FREE`** (orange, unsynced).
-   - **`PTP Leader fallback`:** Enable **only** when there is no external Dante/PTP Grandmaster on the network (e.g., computer-to-computer testing). Leave OFF when connected to a Dante mixer (even if left ON, OpenDVS automatically steps down when an external Grandmaster is present).
+   - **`PTP Leader fallback`:** Enable **only** when there is no external Dante/PTP Grandmaster on the network (e.g., computer-to-computer testing). Leave OFF when connected to a Dante mixer (even if left ON, NetAudioVS automatically steps down when an external Grandmaster is present).
    - **Live Status Line:** Displays `tx=... pkt  rx=... pkt  lost=...  shm_under=...  tx_clip=...  rx_clip=...  ptp=... off=...ns`.
 
 ### C. Right Pane — `LEVEL METERS`
 Real-time per-channel peak meters (`-60..0 dBFS`: green -> yellow -> red on clip) for every active channel (`1..N`):
-- **`TX` column:** Audio entering OpenDVS and being transmitted to the network.
+- **`TX` column:** Audio entering NetAudioVS and being transmitted to the network.
 - **`RX` column:** Audio received from the network and routed to local outputs/drivers.
 - In `64x64` mode, the panel splits into 2 columns (`1–32` and `33–64`) so all 64 channels remain visible without scrolling.
 
@@ -122,59 +122,59 @@ Real-time per-channel peak meters (`-60..0 dBFS`: green -> yellow -> red on clip
 2. Enable **`PTP Leader fallback`** on **one** computer (e.g., Windows). Leave it OFF on the other.
 3. Select the Ethernet interface and channel preset (e.g., `8x8` or `16x16`) and press **Start** on both machines.
 4. Confirm one side shows **`LEADER`** and the other **`LOCKED`**.
-5. **Send from Mac:** Set macOS Sound Output (or DAW output) to **OpenDVS** -> verify **`TX`** meters move on Mac.
+5. **Send from Mac:** Set macOS Sound Output (or DAW output) to **NetAudioVS** -> verify **`TX`** meters move on Mac.
 6. **Receive on Windows:**
-   - In the Windows Routing Matrix, confirm `OpenDVS-Mac` channels are patched to `RX` (green checkmarks).
+   - In the Windows Routing Matrix, confirm `NetAudioVS-Mac` channels are patched to `RX` (green checkmarks).
    - Verify **`RX`** meters move in the right pane on Windows.
-   - To hear on Windows speakers: set **`WASAPI Out (RX)`** to your speaker device, or use **OpenDVS ASIO** in a DAW.
+   - To hear on Windows speakers: set **`WASAPI Out (RX)`** to your speaker device, or use **NetAudioVS ASIO** in a DAW.
 
 ---
 
 ### Scenario B: Dante Mixer Integration (Midas M32 + DN32-DANTE)
 1. **Enable AES67 on the Mixer (Dante Controller):**
    - Double-click the mixer (`M32` / `DN32-DANTE`) -> **AES67 Config** tab -> set **AES67 Mode** to **Enabled** (reboot the Dante card if prompted).
-2. **Computer -> Mixer (OpenDVS TX -> Mixer Input):**
-   - Start OpenDVS on the computer (`PTP Leader fallback` OFF so the mixer remains clock master).
-   - Open **Dante Controller** -> under **Transmitters**, your computer appears with blue AES67 icons (`<Device name> : OpenDVS-TX-1`, etc., 8 channels per flow).
+2. **Computer -> Mixer (NetAudioVS TX -> Mixer Input):**
+   - Start NetAudioVS on the computer (`PTP Leader fallback` OFF so the mixer remains clock master).
+   - Open **Dante Controller** -> under **Transmitters**, your computer appears with blue AES67 icons (`<Device name> : NetAudioVS-TX-1`, etc., 8 channels per flow).
    - Patch crosspoints to the mixer's **Receivers**.
-3. **Mixer -> Computer (Mixer Output -> OpenDVS RX):**
+3. **Mixer -> Computer (Mixer Output -> NetAudioVS RX):**
    - In **Dante Controller**, double-click the mixer -> **Transmit** tab -> **Create Multicast Flow** -> check **AES67** -> select up to **8 channels** per flow -> **Create**.
-   - In **OpenDVS**, the mixer's AES67 TX flow appears automatically as columns in the **Routing Matrix (`TX × RX`)**.
+   - In **NetAudioVS**, the mixer's AES67 TX flow appears automatically as columns in the **Routing Matrix (`TX × RX`)**.
    - Use `Auto-follow` or click cells manually to route mixer channels to `RX 1..64`.
 
 ---
 
 ### Scenario C: Multitrack DAW (`16x16` / `32x32` / `64x64`)
 - **Windows:**
-  1. In OpenDVS Control Panel, select your preset (e.g., `32x32`), set `WASAPI In/Out = None`, and click **Start**.
-  2. In your DAW (Reaper / Cubase / Studio One / Audition), select **ASIO -> `OpenDVS ASIO`**.
+  1. In NetAudioVS Control Panel, select your preset (e.g., `32x32`), set `WASAPI In/Out = None`, and click **Start**.
+  2. In your DAW (Reaper / Cubase / Studio One / Audition), select **ASIO -> `NetAudioVS ASIO`**.
   3. Enable input channels `1..32` and output channels `1..32`.
 - **macOS:**
-  1. Select your channel preset in OpenDVS and click **Start**.
-  2. In your DAW (Logic / Audition / Reaper), select **`OpenDVS`** for both Input and Output devices.
+  1. Select your channel preset in NetAudioVS and click **Start**.
+  2. In your DAW (Logic / Audition / Reaper), select **`NetAudioVS`** for both Input and Output devices.
 
 ---
 
 ### Scenario D: Capturing Browser / YouTube / Zoom Audio on Windows
 - **With Test Mode ON & WDM installed:**
-  - Set Windows Sound Output to **`OpenDVS Speakers`** (or record from **`OpenDVS Line`**).
+  - Set Windows Sound Output to **`NetAudioVS Speakers`** (or record from **`NetAudioVS Line`**).
 - **Without Test Mode (WDM not installed):**
-  - Keep Windows playback on your normal speakers/headset, then set **`WASAPI In (TX)` -> `Loopback: Default Playback`** (or `Loopback: Speakers ...`) in OpenDVS. System audio is captured directly into AES67 TX.
+  - Keep Windows playback on your normal speakers/headset, then set **`WASAPI In (TX)` -> `Loopback: Default Playback`** (or `Loopback: Speakers ...`) in NetAudioVS. System audio is captured directly into AES67 TX.
 
 ---
 
 ## 6. CLI Usage (Optional)
 
-The `opendvs` daemon can also run headless from a terminal:
+The `netaudiovs` daemon can also run headless from a terminal:
 ```bash
 # List usable IPv4 interfaces
-opendvs interfaces
+netaudiovs interfaces
 
 # Listen for SAP/SDP announcements on the LAN for 10 seconds
-opendvs discover 192.168.90.239 10
+netaudiovs discover 192.168.90.239 10
 
 # Run a 16x16 engine with auto-follow and a 1 kHz test tone on Ch 1
-opendvs run --iface 192.168.90.239 --tx 16 --rx 16 --latency 4 --rx-follow --tone --tone-ch 1
+netaudiovs run --iface 192.168.90.239 --tx 16 --rx 16 --latency 4 --rx-follow --tone --tone-ch 1
 ```
 
 ---
@@ -185,22 +185,22 @@ Use the **LEVEL METERS (`TX` & `RX`)** and the **CLOCK & STATUS** telemetry line
 
 | Symptom | Check in UI | Likely Cause & Fix |
 | :--- | :--- | :--- |
-| **No sound at all** | Sender **TX** meters are **silent** | Audio from app/DAW is not reaching OpenDVS. Check OS Sound Output / ASIO driver / `WASAPI In`, and confirm **Start** was pressed. |
-| **No sound at all** | Sender **TX** moves, receiver **RX** is **silent** | Check **Routing Matrix** (patched/green?), check `tx=... pkt` & `rx=... pkt` incrementing, check Windows Firewall (`opendvs.exe`), ensure wired LAN on same subnet. |
-| **No sound at all** | Receiver **RX** moves, but speakers/DAW are **silent** | Audio reached OpenDVS! Issue is local output: check **`WASAPI Out (RX)`**, Windows volume, or DAW input channel mapping. |
+| **No sound at all** | Sender **TX** meters are **silent** | Audio from app/DAW is not reaching NetAudioVS. Check OS Sound Output / ASIO driver / `WASAPI In`, and confirm **Start** was pressed. |
+| **No sound at all** | Sender **TX** moves, receiver **RX** is **silent** | Check **Routing Matrix** (patched/green?), check `tx=... pkt` & `rx=... pkt` incrementing, check Windows Firewall (`netaudiovs.exe`), ensure wired LAN on same subnet. |
+| **No sound at all** | Receiver **RX** moves, but speakers/DAW are **silent** | Audio reached NetAudioVS! Issue is local output: check **`WASAPI Out (RX)`**, Windows volume, or DAW input channel mapping. |
 | **Dropouts / clicks** | `lost > 0` or `ptp=FREE` | Wi-Fi or bad Ethernet cable, or unsynced clocks. Use wired Ethernet, verify one `LEADER` and others `LOCKED`, or raise **Latency** to `6 ms` / `10 ms`. |
 | **Distortion / clipping** | `tx_clip > 0`, `rx_clip > 0`, or red peak bars | Source level exceeds `0 dBFS`. Lower output gain/volume in the DAW or source app. |
 | **Dante mixer TX missing in Matrix** | Matrix is empty | **AES67 Mode** is not enabled on the Dante card, or the mixer flow is standard Dante unicast instead of an **AES67 Multicast Flow**. |
-| **WDM Device Code 52 in Device Manager** | *OpenDVS Speakers* missing | Windows Test Mode is OFF (`testsigning off`). Re-enable Test Mode + reboot for WDM, or use ASIO/WASAPI. |
+| **WDM Device Code 52 in Device Manager** | *NetAudioVS Speakers* missing | Windows Test Mode is OFF (`testsigning off`). Re-enable Test Mode + reboot for WDM, or use ASIO/WASAPI. |
 
 ---
 
 ## 8. Config Locations & Uninstalling
 
 - **Saved Configuration:**
-  - **Windows:** `%APPDATA%\OpenDVS\config.ini` (panel settings) and `%APPDATA%\OpenDVS\routing.txt` (Routing Matrix patches).
-  - **macOS:** `UserDefaults` for `OpenDVS.app`.
+  - **Windows:** `%APPDATA%\NetAudioVS\config.ini` (panel settings) and `%APPDATA%\NetAudioVS\routing.txt` (Routing Matrix patches).
+  - **macOS:** `UserDefaults` for `NetAudioVS.app`.
 - **Uninstall on Windows:**
-  - Run **`Uninstall OpenDVS`** from the Start Menu (`OpenDVS\Uninstall OpenDVS`) or Windows *Apps & Features* to remove the WDM WaveRT driver, unregister `OpenDVS_ASIO.dll`, delete firewall rules, shortcuts, and installation files.
+  - Run **`Uninstall NetAudioVS`** from the Start Menu (`NetAudioVS\Uninstall NetAudioVS`) or Windows *Apps & Features* to remove the WDM WaveRT driver, unregister `NetAudioVS_ASIO.dll`, delete firewall rules, shortcuts, and installation files.
 - **Uninstall on macOS:**
-  - Remove `/Library/Audio/Plug-Ins/HAL/OpenDVS.driver` (with `sudo`), restart CoreAudio (`sudo killall -9 coreaudiod`), and delete `OpenDVS.app`.
+  - Remove `/Library/Audio/Plug-Ins/HAL/NetAudioVS.driver` (with `sudo`), restart CoreAudio (`sudo killall -9 coreaudiod`), and delete `NetAudioVS.app`.

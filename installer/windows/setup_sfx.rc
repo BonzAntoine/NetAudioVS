@@ -1,4 +1,4 @@
 101 RCDATA "payload.zip"
-#ifdef HAS_OPENDVS_ICON
-102 ICON "OpenDVS.ico"
+#ifdef HAS_NETAUDIOVS_ICON
+102 ICON "NetAudioVS.ico"
 #endif

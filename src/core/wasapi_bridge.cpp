@@ -342,8 +342,8 @@ struct WasapiBridge::Impl {
     std::atomic<bool> running{false};
     bool has_in = false;
     bool has_out = false;
-    bool in_is_opendvs = false;
-    bool out_is_opendvs = false;
+    bool in_is_netaudiovs = false;
+    bool out_is_netaudiovs = false;
     bool loopback_feedback_prevented = false;
     bool self_input_prevented = false;
     std::string in_device_id;
@@ -619,10 +619,11 @@ bool WasapiBridge::start(const WasapiConfig& config, std::string* error) {
         p->in_device_id = get_device_id(dev);
         p->in_device_name = get_device_name(dev);
         const std::string lowName = tolower_ascii(p->in_device_name);
-        p->in_is_opendvs = (lowName.find("opendvs") != std::string::npos);
+        p->in_is_netaudiovs = (lowName.find("netaudiovs") != std::string::npos ||
+                               lowName.find("opendvs") != std::string::npos);
         dev->Release();
-        if (!config.in_loopback && p->in_is_opendvs) {
-            // Capturing OpenDVS WDM Line input via WASAPI In feeds AES67 RX right back into TX.
+        if (!config.in_loopback && p->in_is_netaudiovs) {
+            // Capturing NetAudioVS WDM Line input via WASAPI In feeds AES67 RX right back into TX.
             p->in_device_id.clear();
             p->has_in = false;
             p->self_input_prevented = true;
@@ -645,11 +646,12 @@ bool WasapiBridge::start(const WasapiConfig& config, std::string* error) {
         p->out_device_id = get_device_id(dev);
         p->out_device_name = get_device_name(dev);
         const std::string lowOutName = tolower_ascii(p->out_device_name);
-        p->out_is_opendvs = (lowOutName.find("opendvs") != std::string::npos);
+        p->out_is_netaudiovs = (lowOutName.find("netaudiovs") != std::string::npos ||
+                                lowOutName.find("opendvs") != std::string::npos);
         dev->Release();
-        if (p->out_is_opendvs ||
+        if (p->out_is_netaudiovs ||
             (config.in_loopback && p->has_in && !p->in_device_id.empty() && p->in_device_id == p->out_device_id)) {
-            // Routing AES67 RX into OpenDVS WDM Speakers or into the Loopback capture device creates a feedback loop.
+            // Routing AES67 RX into NetAudioVS WDM Speakers or into the Loopback capture device creates a feedback loop.
             p->out_device_id.clear();
             p->has_out = false;
             p->loopback_feedback_prevented = true;
@@ -683,8 +685,8 @@ void WasapiBridge::stop() {
 bool WasapiBridge::is_active() const { return impl_ != nullptr && impl_->running.load(); }
 bool WasapiBridge::has_input() const { return impl_ != nullptr && impl_->has_in; }
 bool WasapiBridge::has_output() const { return impl_ != nullptr && impl_->has_out; }
-bool WasapiBridge::in_is_opendvs() const { return impl_ != nullptr && impl_->in_is_opendvs; }
-bool WasapiBridge::out_is_opendvs() const { return impl_ != nullptr && impl_->out_is_opendvs; }
+bool WasapiBridge::in_is_netaudiovs() const { return impl_ != nullptr && impl_->in_is_netaudiovs; }
+bool WasapiBridge::out_is_netaudiovs() const { return impl_ != nullptr && impl_->out_is_netaudiovs; }
 bool WasapiBridge::feedback_prevented() const { return impl_ != nullptr && impl_->loopback_feedback_prevented; }
 bool WasapiBridge::self_input_prevented() const { return impl_ != nullptr && impl_->self_input_prevented; }
 std::string WasapiBridge::resolved_in_id() const { return impl_ ? impl_->in_device_id : std::string{}; }
@@ -712,8 +714,8 @@ void WasapiBridge::stop() {}
 bool WasapiBridge::is_active() const { return false; }
 bool WasapiBridge::has_input() const { return false; }
 bool WasapiBridge::has_output() const { return false; }
-bool WasapiBridge::in_is_opendvs() const { return false; }
-bool WasapiBridge::out_is_opendvs() const { return false; }
+bool WasapiBridge::in_is_netaudiovs() const { return false; }
+bool WasapiBridge::out_is_netaudiovs() const { return false; }
 bool WasapiBridge::feedback_prevented() const { return false; }
 bool WasapiBridge::self_input_prevented() const { return false; }
 std::string WasapiBridge::resolved_in_id() const { return {}; }

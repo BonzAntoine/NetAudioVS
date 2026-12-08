@@ -32,7 +32,7 @@ int main() {
     // 3. Starting with a nonexistent device name/id must fail cleanly.
     err.clear();
     dvs::WasapiConfig bad_cfg;
-    bad_cfg.in_device = "opendvs_nonexistent_device_99999";
+    bad_cfg.in_device = "netaudiovs_nonexistent_device_99999";
     bad_cfg.sample_rate = 48000;
     bad_cfg.tx_channels = 2;
     bad_cfg.rx_channels = 2;
@@ -43,22 +43,22 @@ int main() {
     assert(!bridge.has_input());
     assert(!bridge.has_output());
 
-    // 4. Starting with OpenDVS WDM endpoint must suppress RX->TX feedback loops automatically.
-    const bool has_opendvs_out = [&]() {
+    // 4. Starting with NetAudioVS WDM endpoint must suppress RX->TX feedback loops automatically.
+    const bool has_netaudiovs_out = [&]() {
         for (const auto& d : devices) {
-            if (!d.is_capture && d.name.find("OpenDVS") != std::string::npos) return true;
+            if (!d.is_capture && d.name.find("NetAudioVS") != std::string::npos) return true;
         }
         return false;
     }();
-    if (has_opendvs_out) {
+    if (has_netaudiovs_out) {
         dvs::WasapiBridge guard_bridge;
         dvs::WasapiConfig guard_cfg;
-        guard_cfg.out_device = "OpenDVS";
+        guard_cfg.out_device = "NetAudioVS";
         guard_cfg.sample_rate = 48000;
         guard_cfg.tx_channels = 8;
         guard_cfg.rx_channels = 8;
         assert(guard_bridge.start(guard_cfg, &err));
-        assert(guard_bridge.out_is_opendvs());
+        assert(guard_bridge.out_is_netaudiovs());
         assert(guard_bridge.feedback_prevented());
         assert(!guard_bridge.has_output());
         guard_bridge.stop();

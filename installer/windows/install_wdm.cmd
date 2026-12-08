@@ -9,9 +9,9 @@ if errorlevel 1 (
 
 set "DIR=%~dp0"
 set "WDM_DIR=%DIR%wdm"
-set "CERT=%WDM_DIR%\OpenDVS_Test.cer"
-set "INF=%WDM_DIR%\OpenDVS_WaveRT.inf"
-set "SETUP=%DIR%opendvs_wdm_setup.exe"
+set "CERT=%WDM_DIR%\NetAudioVS_Test.cer"
+set "INF=%WDM_DIR%\NetAudioVS_WaveRT.inf"
+set "SETUP=%DIR%netaudiovs_wdm_setup.exe"
 
 if not exist "!INF!" (
   echo Missing "!INF!"
@@ -23,7 +23,7 @@ if not exist "!SETUP!" (
 )
 
 if exist "!CERT!" (
-  echo Importing OpenDVS Test Signing certificate...
+  echo Importing NetAudioVS Test Signing certificate...
   certutil -addstore -f Root "!CERT!" >nul
   certutil -addstore -f TrustedPublisher "!CERT!" >nul
 )
@@ -41,15 +41,15 @@ if "!TS_ON!"=="0" (
     echo Failed to enable Test Signing Mode ^(Secure Boot may be enabled in BIOS/UEFI^).
     exit /b 1
   )
-  reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce" /v OpenDVS_FinishWDM /t REG_SZ /d "\"!DIR!install_wdm.cmd\"" /f >nul
+  reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce" /v NetAudioVS_FinishWDM /t REG_SZ /d "\"!DIR!install_wdm.cmd\"" /f >nul
   echo Test Signing enabled. Please reboot; WDM driver setup will resume automatically on login.
   exit /b 3010
 )
 
-echo Installing WDM WaveRT device ^(ROOT\OpenDVS_WaveRT^)...
-"!SETUP!" install "!INF!" ROOT\OpenDVS_WaveRT
+echo Installing WDM WaveRT device ^(ROOT\NetAudioVS_WaveRT^)...
+"!SETUP!" install "!INF!" ROOT\NetAudioVS_WaveRT
 set "RC=!errorlevel!"
-reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce" /v OpenDVS_FinishWDM /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce" /v NetAudioVS_FinishWDM /f >nul 2>&1
 if not "!RC!"=="0" if not "!RC!"=="3010" (
   echo WDM installation failed with code !RC!.
   exit /b !RC!

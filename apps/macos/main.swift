@@ -1,6 +1,6 @@
-// OpenDVS control app (SwiftUI). Layout mirrors a virtual soundcard panel:
+// NetAudioVS control app (SwiftUI). Layout mirrors a virtual soundcard panel:
 // interface picker, channel counts, latency, Start/Stop and live status.
-// It drives the `opendvs` daemon binary; AES67/RTP lives in the daemon.
+// It drives the `netaudiovs` daemon binary; AES67/RTP lives in the daemon.
 import SwiftUI
 import AppKit
 
@@ -195,16 +195,16 @@ struct MiniMeter: View {
 
 final class Daemon: ObservableObject {
     private enum Key {
-        static let iface = "opendvs.iface"
-        static let tx = "opendvs.txChannels"
-        static let rx = "opendvs.rxChannels"
-        static let latency = "opendvs.latency"
-        static let tone = "opendvs.tone"
-        static let toneChannel = "opendvs.toneChannel"
-        static let rxFollow = "opendvs.rxFollow"
-        static let ptpLeader = "opendvs.ptpLeader"
-        static let deviceName = "opendvs.deviceName"
-        static let rxPatches = "opendvs.rxPatches"
+        static let iface = "netaudiovs.iface"
+        static let tx = "netaudiovs.txChannels"
+        static let rx = "netaudiovs.rxChannels"
+        static let latency = "netaudiovs.latency"
+        static let tone = "netaudiovs.tone"
+        static let toneChannel = "netaudiovs.toneChannel"
+        static let rxFollow = "netaudiovs.rxFollow"
+        static let ptpLeader = "netaudiovs.ptpLeader"
+        static let deviceName = "netaudiovs.deviceName"
+        static let rxPatches = "netaudiovs.rxPatches"
     }
 
     private let defaults = UserDefaults.standard
@@ -230,7 +230,7 @@ final class Daemon: ObservableObject {
         }
     }
     @Published var ptpLeader = false { didSet { save(ptpLeader, Key.ptpLeader) } }
-    @Published var deviceName = "OpenDVS" { didSet { save(deviceName, Key.deviceName) } }
+    @Published var deviceName = "NetAudioVS" { didSet { save(deviceName, Key.deviceName) } }
 
     @Published var running = false
     @Published var status = "Idle"
@@ -254,7 +254,7 @@ final class Daemon: ObservableObject {
     let binary: String
     static let appVersion: String =
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.12"
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.4.0"
 
     init() {
         binary = Daemon.locateBinary()
@@ -280,7 +280,7 @@ final class Daemon: ObservableObject {
         if defaults.object(forKey: Key.rxFollow) != nil { rxFollow = defaults.bool(forKey: Key.rxFollow) }
         if defaults.object(forKey: Key.ptpLeader) != nil { ptpLeader = defaults.bool(forKey: Key.ptpLeader) }
         if let name = defaults.string(forKey: Key.deviceName), !name.isEmpty {
-            deviceName = (name == "OpenDVS-Church") ? "OpenDVS" : name
+            deviceName = (name == "NetAudioVS-Church") ? "NetAudioVS" : name
         }
         if let data = defaults.data(forKey: Key.rxPatches),
            let decoded = try? JSONDecoder().decode([MatrixPatch].self, from: data) {
@@ -302,9 +302,9 @@ final class Daemon: ObservableObject {
 
     static func locateBinary() -> String {
         var candidates: [String] = []
-        if let bundled = Bundle.main.path(forResource: "opendvs", ofType: nil) { candidates.append(bundled) }
-        candidates += ["/usr/local/bin/opendvs", "/opt/homebrew/bin/opendvs", "./build/opendvs"]
-        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) } ?? "opendvs"
+        if let bundled = Bundle.main.path(forResource: "netaudiovs", ofType: nil) { candidates.append(bundled) }
+        candidates += ["/usr/local/bin/netaudiovs", "/opt/homebrew/bin/netaudiovs", "./build/netaudiovs"]
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) } ?? "netaudiovs"
     }
 
     func refreshInterfaces() {
@@ -590,15 +590,15 @@ private struct WindowFrameAutosave: NSViewRepresentable {
 }
 
 @main
-struct OpenDVSApp: App {
+struct NetAudioVSApp: App {
     @StateObject private var daemon = Daemon()
 
     var body: some Scene {
         WindowGroup {
             PanelView(daemon: daemon)
                 .frame(minWidth: 1040, idealWidth: 1240, minHeight: 650, idealHeight: 720)
-                .background(WindowFrameAutosave(name: "OpenDVSControlPanelV37"))
-                .navigationTitle("OpenDVS v\(Daemon.appVersion) - AES67 Control Panel")
+                .background(WindowFrameAutosave(name: "NetAudioVSControlPanelV37"))
+                .navigationTitle("NetAudioVS v\(Daemon.appVersion) - AES67 Control Panel")
         }
     }
 }
@@ -655,7 +655,7 @@ struct PanelView: View {
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundColor(accent)
             }
-            Text("OpenDVS").font(.system(size: 19, weight: .semibold))
+            Text("NetAudioVS").font(.system(size: 19, weight: .semibold))
             Text("v\(Daemon.appVersion)")
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .foregroundColor(.secondary)
@@ -689,7 +689,7 @@ struct PanelView: View {
             HStack {
                 Text("Device name").foregroundColor(.secondary)
                 Spacer()
-                TextField("OpenDVS", text: $daemon.deviceName)
+                TextField("NetAudioVS", text: $daemon.deviceName)
                     .multilineTextAlignment(.trailing)
                     .frame(maxWidth: 260)
                     .disabled(daemon.running)
@@ -951,7 +951,7 @@ struct RoutingMatrixView: View {
 
     private var emptyBanner: some View {
         Text(daemon.running
-             ? "Listening for AES67 transmitters via SAP (239.255.255.255:9875)... Start OpenDVS on another Mac/Windows PC or enable AES67 on Dante."
+             ? "Listening for AES67 transmitters via SAP (239.255.255.255:9875)... Start NetAudioVS on another Mac/Windows PC or enable AES67 on Dante."
              : "Press Start to discover AES67 transmitters on the LAN, then click TX \u{00D7} RX intersections to patch.")
             .font(.caption)
             .foregroundColor(.secondary)

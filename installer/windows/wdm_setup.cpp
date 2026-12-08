@@ -1,4 +1,4 @@
-// Native Win32 SetupAPI helper for installing and removing the ROOT\OpenDVS_WaveRT
+// Native Win32 SetupAPI helper for installing and removing the ROOT\NetAudioVS_WaveRT
 // virtual audio device node without requiring WDK devcon.exe on target machines.
 #ifndef UNICODE
   #define UNICODE
@@ -144,7 +144,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     std::fwprintf(stderr,
                   L"Usage:\n"
-                  L"  opendvs_wdm_setup install <path-to-inf> <hardware-id>\n"
-                  L"  opendvs_wdm_setup uninstall <hardware-id>\n");
+                  L"  netaudiovs_wdm_setup install <path-to-inf> <hardware-id>\n"
+                  L"  netaudiovs_wdm_setup uninstall <hardware-id>\n");
     return 1;
 }

@@ -1,4 +1,4 @@
-LIBRARY OpenDVS_ASIO
+LIBRARY NetAudioVS_ASIO
 EXPORTS
     DllGetClassObject
     DllCanUnloadNow

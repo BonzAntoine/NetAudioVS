@@ -5,7 +5,7 @@
 
 namespace dvs {
 
-// User-space bridge to the Windows WDM WaveRT driver (\\.\OpenDVSWaveRT).
+// User-space bridge to the Windows WDM WaveRT driver (\\.\NetAudioVSWaveRT).
 // On non-Windows platforms this is a lightweight no-op.
 class WdmBridge {
 public:

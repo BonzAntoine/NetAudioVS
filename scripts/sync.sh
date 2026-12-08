@@ -1,5 +1,5 @@
 #!/bin/bash
-# Safe Mac <-> GitHub sync helper for OpenDVS.
+# Safe Mac <-> GitHub sync helper for NetAudioVS.
 # Modes:
 #   ./scripts/sync.sh pull                     Safe pull (--rebase --autostash)
 #   ./scripts/sync.sh push [message]           Pull, commit all changes, and push
@@ -12,10 +12,10 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/.." && pwd)"
-label="org.opendvs.gitsync"
+label="org.netaudiovs.gitsync"
 plist="$HOME/Library/LaunchAgents/$label.plist"
-log_file="/tmp/opendvs-gitsync.log"
-lock_dir="/tmp/opendvs-gitsync.lock"
+log_file="/tmp/netaudiovs-gitsync.log"
+lock_dir="/tmp/netaudiovs-gitsync.lock"
 
 acquire_lock() {
     if ! mkdir "$lock_dir" 2>/dev/null; then

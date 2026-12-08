@@ -11,8 +11,8 @@
 
 #include "dvs/wdm_ioctl.hpp"
 
-#define OPENDVS_POOL_TAG 'DVSO'
-#define OPENDVS_RING_CAPACITY_FRAMES 9600U // 200 ms @ 48 kHz
+#define NETAUDIOVS_POOL_TAG 'SNVA'
+#define NETAUDIOVS_RING_CAPACITY_FRAMES 9600U // 200 ms @ 48 kHz
 
 // Non-inline kernel new/delete operators (avoids C4595 and deprecated ExAllocatePoolWithTag).
 // Note: stdunk.lib already defines operator delete(void*).
@@ -22,7 +22,7 @@ void __cdecl operator delete(void* ptr, ULONG tag) noexcept;
 
 struct WdmAudioRing {
     KSPIN_LOCK lock;
-    INT32* samples; // NonPagedPool: capacity_frames * OPENDVS_WDM_MAX_CHANNELS
+    INT32* samples; // NonPagedPool: capacity_frames * NETAUDIOVS_WDM_MAX_CHANNELS
     ULONG capacity_frames;
     ULONG active_channels;
     ULONG prime_frames;
@@ -47,7 +47,7 @@ struct WdmAudioRing {
     ULONG PullFrames(INT32* dst, ULONG frames, USHORT channels);
 };
 
-struct OpenDvsDriverState {
+struct NetAudioVSDriverState {
     WdmAudioRing tx_ring; // Windows Render -> Daemon AES67 TX
     WdmAudioRing rx_ring; // Daemon AES67 RX -> Windows Capture
     volatile LONG render_active;
@@ -63,7 +63,7 @@ struct OpenDvsDriverState {
     PDRIVER_UNLOAD original_unload;
 };
 
-extern OpenDvsDriverState g_OpenDvsState;
+extern NetAudioVSDriverState g_NetAudioVSState;
 
 NTSTATUS CreateMiniportWaveRT(
     _Out_ PUNKNOWN* Unknown,

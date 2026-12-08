@@ -20,12 +20,12 @@ constexpr size_t kRingHeaderBytes = 1024;
 std::string effective_shm_base() {
 #ifdef _WIN32
     char buf[128]{};
-    const DWORD n = ::GetEnvironmentVariableA("OPENDVS_SHM_NAME", buf, sizeof(buf));
+    const DWORD n = ::GetEnvironmentVariableA("NETAUDIOVS_SHM_NAME", buf, sizeof(buf));
     if (n > 0 && n < sizeof(buf)) return std::string(buf, n);
 #else
-    if (const char* env = std::getenv("OPENDVS_SHM_NAME"); env && env[0]) return env;
+    if (const char* env = std::getenv("NETAUDIOVS_SHM_NAME"); env && env[0]) return env;
 #endif
-    return "OpenDVSShmV1";
+    return "NetAudioVSShmV1";
 }
 } // namespace
 

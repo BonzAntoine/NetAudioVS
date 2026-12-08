@@ -1,4 +1,4 @@
-// Loads the built OpenDVS.driver in-process and exercises the AudioServerPlugIn interface.
+// Loads the built NetAudioVS.driver in-process and exercises the AudioServerPlugIn interface.
 // This validates the plug-in without installing it into /Library/Audio/Plug-Ins/HAL
 // (installing + `killall coreaudiod` needs sudo, so it stays a manual step).
 #include <CoreAudio/AudioHardware.h>
@@ -60,12 +60,12 @@ bool get(AudioServerPlugInDriverInterface* iface, AudioObjectID object,
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: test_hal_plugin <path to OpenDVS bundle binary>\n");
+        std::fprintf(stderr, "usage: test_hal_plugin <path to NetAudioVS bundle binary>\n");
         return 2;
     }
 
-    // Isolate test shared memory from any live opendvs daemon.
-    ::setenv("OPENDVS_SHM_NAME", "OpenDVSShmTestHal", 1);
+    // Isolate test shared memory from any live netaudiovs daemon.
+    ::setenv("NETAUDIOVS_SHM_NAME", "NetAudioVSShmTestHal", 1);
 
     // Stand in for the daemon: publish the SHM segment the driver attaches to.
     dvs::ShmBridge daemon;
@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
     }
 
     using CreateFn = void* (*)(CFAllocatorRef, CFUUIDRef);
-    auto create = reinterpret_cast<CreateFn>(dlsym(module, "OpenDVS_Create"));
+    auto create = reinterpret_cast<CreateFn>(dlsym(module, "NetAudioVS_Create"));
     CHECK(create != nullptr);
     if (create == nullptr) return 1;
 
@@ -122,14 +122,14 @@ int main(int argc, char** argv) {
     CHECK(get(iface, kDeviceID, addr(kAudioObjectPropertyName), &name));
     CHECK(name != nullptr);
     if (name) {
-        CHECK(CFStringCompare(name, CFSTR("OpenDVS"), 0) == kCFCompareEqualTo);
+        CHECK(CFStringCompare(name, CFSTR("NetAudioVS"), 0) == kCFCompareEqualTo);
         CFRelease(name);
     }
 
     CFStringRef uid = nullptr;
     CHECK(get(iface, kDeviceID, addr(kAudioDevicePropertyDeviceUID), &uid));
     if (uid) {
-        CHECK(CFStringCompare(uid, CFSTR("OpenDVS:Virtual"), 0) == kCFCompareEqualTo);
+        CHECK(CFStringCompare(uid, CFSTR("NetAudioVS:Virtual"), 0) == kCFCompareEqualTo);
         CFRelease(uid);
     }
 

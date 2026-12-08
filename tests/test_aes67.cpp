@@ -1,4 +1,4 @@
-// Assert-based self-checks for the OpenDVS core modules implemented today.
+// Assert-based self-checks for the NetAudioVS core modules implemented today.
 // No framework on purpose: ctest runs this binary and any failed CHECK returns non-zero.
 #include "dvs/ptp_clock.hpp"
 #include "dvs/aes67_engine.hpp"
@@ -105,7 +105,7 @@ void test_ptp_parsing() {
 
 dvs::Aes67StreamInfo make_stream() {
     dvs::Aes67StreamInfo s;
-    s.session_name = "OpenDVS-TX-1";
+    s.session_name = "NetAudioVS-TX-1";
     s.origin_ip = "192.168.10.50";
     s.multicast_ip = "239.69.10.1";
     s.rtp_port = 5004;
@@ -272,9 +272,9 @@ void test_jitter_buffer() {
 
 void test_shm_bridge() {
 #ifdef _WIN32
-    ::_putenv_s("OPENDVS_SHM_NAME", "OpenDVSShmTestAes67");
+    ::_putenv_s("NETAUDIOVS_SHM_NAME", "NetAudioVSShmTestAes67");
 #else
-    ::setenv("OPENDVS_SHM_NAME", "OpenDVSShmTestAes67", 1);
+    ::setenv("NETAUDIOVS_SHM_NAME", "NetAudioVSShmTestAes67", 1);
 #endif
     dvs::ShmBridge creator;
     CHECK(creator.create(48000, 4, 2, 4));
@@ -533,9 +533,9 @@ void test_jitter_buffer_declick_ramp() {
 
 void test_shm_buffered_counts() {
 #ifdef _WIN32
-    ::_putenv_s("OPENDVS_SHM_NAME", "OpenDVSShmTestCounts");
+    ::_putenv_s("NETAUDIOVS_SHM_NAME", "NetAudioVSShmTestCounts");
 #else
-    ::setenv("OPENDVS_SHM_NAME", "OpenDVSShmTestCounts", 1);
+    ::setenv("NETAUDIOVS_SHM_NAME", "NetAudioVSShmTestCounts", 1);
 #endif
     dvs::ShmBridge shm;
     CHECK(shm.create(48000, 2, 2, 4));
@@ -578,7 +578,7 @@ void test_meter_level_encoding() {
 void test_rx_routing_matrix_patches() {
     dvs::Aes67Engine engine;
     dvs::RxPatchEntry p1;
-    p1.source_device = "OpenDVS-Mac";
+    p1.source_device = "NetAudioVS-Mac";
     p1.multicast_ip = "239.69.33.1";
     p1.rtp_port = 5004;
     p1.stream_channels = 8;
@@ -635,7 +635,7 @@ void test_rx_routing_matrix_patches() {
     CHECK(engine.set_rx_patch(p0));
 
     dvs::Aes67StreamInfo live;
-    live.session_name = "OpenDVS-Mac : OpenDVS-TX-1";
+    live.session_name = "NetAudioVS-Mac : NetAudioVS-TX-1";
     live.multicast_ip = "239.69.33.1";
     live.rtp_port = 5004;
     live.channels = 2;

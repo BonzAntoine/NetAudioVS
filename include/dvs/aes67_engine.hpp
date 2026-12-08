@@ -37,7 +37,7 @@ struct EngineStats {
     PtpStatus ptp;
 };
 
-// Owns the network side of OpenDVS: 1 ms TX pacing, per-route RX listeners,
+// Owns the network side of NetAudioVS: 1 ms TX pacing, per-route RX listeners,
 // PTPv2 media clock, SAP announcements and the shared-memory audio bridge.
 class Aes67Engine {
 public:

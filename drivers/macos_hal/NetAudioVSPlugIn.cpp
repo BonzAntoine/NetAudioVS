@@ -1,6 +1,6 @@
-// CoreAudio AudioServerPlugIn for OpenDVS.
+// CoreAudio AudioServerPlugIn for NetAudioVS.
 // The audio callback only copies between shared memory and CoreAudio buffers; all network
-// work lives in the opendvs daemon (see docs/ARCHITECTURE.md).
+// work lives in the netaudiovs daemon (see docs/ARCHITECTURE.md).
 #include <CoreAudio/AudioHardware.h>
 #include <CoreAudio/AudioServerPlugIn.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -171,9 +171,9 @@ Desc describe(AudioObjectID obj, const AudioObjectPropertyAddress& a) {
         if (device(obj) || stream(obj)) return raw(sizeof(owner), &owner);
     }
     if (s == kAudioObjectPropertyName || s == kAudioObjectPropertyManufacturer) {
-        if (obj == kStreamInID) return string_desc(CFSTR("OpenDVS Input"));
-        if (obj == kStreamOutID) return string_desc(CFSTR("OpenDVS Output"));
-        if (obj == kDriverID || device(obj)) return string_desc(CFSTR("OpenDVS"));
+        if (obj == kStreamInID) return string_desc(CFSTR("NetAudioVS Input"));
+        if (obj == kStreamOutID) return string_desc(CFSTR("NetAudioVS Output"));
+        if (obj == kDriverID || device(obj)) return string_desc(CFSTR("NetAudioVS"));
     }
     if (s == kAudioObjectPropertyOwnedObjects) {
         static const AudioObjectID children[] = {kStreamInID, kStreamOutID};
@@ -192,7 +192,7 @@ Desc describe(AudioObjectID obj, const AudioObjectPropertyAddress& a) {
     }
     if (device(obj)) {
         if (s == kAudioDevicePropertyDeviceUID || s == kAudioDevicePropertyModelUID)
-            return string_desc(CFSTR("OpenDVS:Virtual"));
+            return string_desc(CFSTR("NetAudioVS:Virtual"));
         if (s == kAudioDevicePropertyTransportType) {
             static const UInt32 v = kAudioDeviceTransportTypeVirtual; return raw(sizeof(v), &v);
         }
@@ -371,7 +371,7 @@ AudioServerPlugInDriverInterface gDriverInterface = {
 
 } // namespace
 
-extern "C" void* OpenDVS_Create(CFAllocatorRef, CFUUIDRef requested_type) {
+extern "C" void* NetAudioVS_Create(CFAllocatorRef, CFUUIDRef requested_type) {
     // coreaudiod asks for the driver *interface* UUID, not the plug-in type UUID. Accept
     // either (and anything else) so the factory never hands the host a NULL driver ref.
     (void)requested_type;
@@ -496,7 +496,7 @@ OSStatus STDMETHODCALLTYPE GetPropertyDataImpl(AudioServerPlugInDriverRef, Audio
         if (in_qualifier_size == sizeof(CFStringRef) && in_qualifier_data != nullptr) {
             CFStringRef uid = nullptr;
             std::memcpy(&uid, in_qualifier_data, sizeof(uid));
-            if (uid != nullptr && CFStringCompare(uid, CFSTR("OpenDVS:Virtual"), 0) == kCFCompareEqualTo) {
+            if (uid != nullptr && CFStringCompare(uid, CFSTR("NetAudioVS:Virtual"), 0) == kCFCompareEqualTo) {
                 result = kDeviceID;
             }
         }

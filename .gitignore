@@ -23,10 +23,10 @@ cmake-build-*/
 *.idb
 *.driver/
 
-# Bundled macOS app binaries & signatures (keep OpenDVS.app/Contents/Info.plist)
-apps/macos/OpenDVS.app/Contents/MacOS/
-apps/macos/OpenDVS.app/Contents/Resources/opendvs
-apps/macos/OpenDVS.app/Contents/_CodeSignature/
+# Bundled macOS app binaries & signatures (keep NetAudioVS.app/Contents/Info.plist)
+apps/macos/NetAudioVS.app/Contents/MacOS/
+apps/macos/NetAudioVS.app/Contents/Resources/netaudiovs
+apps/macos/NetAudioVS.app/Contents/_CodeSignature/
 
 # Visual Studio / WDK / Windows signing artifacts
 .vs/

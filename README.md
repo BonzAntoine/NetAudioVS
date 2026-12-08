@@ -1,12 +1,12 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/opendvs-logo-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/opendvs-logo-light.svg">
-    <img alt="OpenDVS — Open AES67 Virtual Soundcard" src="docs/assets/opendvs-logo-light.svg" width="240">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/netaudiovs-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/netaudiovs-logo-light.svg">
+    <img alt="NetAudioVS — Open AES67 Virtual Soundcard" src="docs/assets/netaudiovs-logo-light.svg" width="240">
   </picture>
 </p>
 
-<h1 align="center">OpenDVS — Open AES67 Virtual Soundcard</h1>
+<h1 align="center">NetAudioVS — Open AES67 Virtual Soundcard</h1>
 
 <p align="center">
   <em>Personal &amp; Church Internal Use · macOS (≥ 12) &amp; Windows 10/11 · Midas M32 Live + Klark Teknik DN32-DANTE (Brooklyn III)</em>
@@ -14,12 +14,12 @@
 
 ---
 
-OpenDVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP PCM) virtual soundcard project designed for internal non-profit (church) use so **macOS (≥ 12)** and **Windows 10** computers can exchange multi-channel audio over Ethernet with Dante devices that support AES67 mode—specifically the **Midas M32 Live** with a **Klark Teknik DN32-DANTE (Audinate Brooklyn III)** expansion card.
+NetAudioVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP PCM) virtual soundcard project designed for internal non-profit (church) use so **macOS (≥ 12)** and **Windows 10** computers can exchange multi-channel audio over Ethernet with Dante devices that support AES67 mode—specifically the **Midas M32 Live** with a **Klark Teknik DN32-DANTE (Audinate Brooklyn III)** expansion card.
 
 > **Important — Protocol Scope & Limitations**
 > This project does **not** use or reverse-engineer Audinate's proprietary Dante protocol.
 > - **Computer → Mixer:** Uses **SAP/SDP** (`239.255.255.255:9875`) so streams appear in **Dante Controller** as **AES67 (blue)** streams and can be routed directly to M32 input channels.
-> - **Mixer → Computer:** Uses an **AES67 Multicast Flow** created on the DN32-DANTE in Dante Controller (max 8 channels per flow), then received and routed by the OpenDVS application.
+> - **Mixer → Computer:** Uses an **AES67 Multicast Flow** created on the DN32-DANTE in Dante Controller (max 8 channels per flow), then received and routed by the NetAudioVS application.
 > - **Sample Rate:** AES67 interoperability on Dante devices runs fixed at **48 kHz** (L24 / L16 PCM, 1 ms packet time).
 
 ---
@@ -76,21 +76,21 @@ See full details in [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md).
   - [include/dvs/rtp_audio.hpp](include/dvs/rtp_audio.hpp) & [src/core/rtp_audio.cpp](src/core/rtp_audio.cpp)
   - [include/dvs/shm_bridge.hpp](include/dvs/shm_bridge.hpp) & [src/core/shm_bridge.cpp](src/core/shm_bridge.cpp) — POSIX SHM (macOS/Linux)
   - [include/dvs/aes67_engine.hpp](include/dvs/aes67_engine.hpp) & [src/core/aes67_engine.cpp](src/core/aes67_engine.cpp)
-  - [src/cli/main.cpp](src/cli/main.cpp) — `opendvs interfaces | discover | run`
+  - [src/cli/main.cpp](src/cli/main.cpp) — `netaudiovs interfaces | discover | run`
   - [tests/test_aes67.cpp](tests/test_aes67.cpp) — assertions for PTP, SAP/SDP, RTP L16/L24, `JitterBuffer`, `ShmBridge`
   - [`drivers/macos_hal/`](drivers/macos_hal/) — CoreAudio HAL plug-in + manual install script
   - [`apps/macos/main.swift`](apps/macos/main.swift) — SwiftUI control panel
 
-- **Build + test (macOS 12.7.6):** `cmake -S . -B build -DOPENDVS_BUILD_MACOS_DRIVER=ON`, `cmake --build build`, `ctest --test-dir build --output-on-failure` — 2/2 passed; plugin build & audio I/O tested in-process.
+- **Build + test (macOS 12.7.6):** `cmake -S . -B build -DNETAUDIOVS_BUILD_MACOS_DRIVER=ON`, `cmake --build build`, `ctest --test-dir build --output-on-failure` — 2/2 passed; plugin build & audio I/O tested in-process.
 - **Architecture:** builds produce universal binaries (`x86_64` + `arm64`) for the driver, daemon, and UI app. On Apple Silicon (M Series), the HAL plug-in **must** contain an `arm64` slice — `coreaudiod`'s driver-service process on Apple Silicon is arm64-only, and Rosetta does not translate dylibs into an arm64 process.
-- **System-wide HAL installation** requires `sudo`: `sudo ./drivers/macos_hal/install_macos_driver.sh`. Afterward OpenDVS should appear in Audio MIDI Setup; actual installation/loading has not yet been verified.
-- The UI is built with `./apps/macos/build_app.sh`, then `open apps/macos/OpenDVS.app`.
+- **System-wide HAL installation** requires `sudo`: `sudo ./drivers/macos_hal/install_macos_driver.sh`. Afterward NetAudioVS should appear in Audio MIDI Setup; actual installation/loading has not yet been verified.
+- The UI is built with `./apps/macos/build_app.sh`, then `open apps/macos/NetAudioVS.app`.
 
 - **Next stage (not yet implemented):**
   - `drivers/windows/` — ASIO + WDM/WaveRT (requires Windows + WDK)
 
 > Verified on macOS 12.7.6 (AppleClang): 0-warning build, `ctest` 2/2 passed, and:
-> - TX 32 ch → 4 AES67 flows (`239.69.10.1`–`.4`), all 4 discovered via SAP by `opendvs discover`.
+> - TX 32 ch → 4 AES67 flows (`239.69.10.1`–`.4`), all 4 discovered via SAP by `netaudiovs discover`.
 > - `--rx-follow` auto-subscribes to third-party AES67 streams (tested with a mock transmitter): route appears, `rx` increments, `lost=0`.
 > - HAL driver tested in-process (`test_hal_plugin`); SwiftUI app builds and launches.
 >

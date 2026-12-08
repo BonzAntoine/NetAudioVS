@@ -103,11 +103,11 @@ static PCFILTER_DESCRIPTOR g_TopoFilterDescriptor = {
     g_TopoCategories
 };
 
-class COpenDVSTopology : public IMiniportTopology, public CUnknown {
+class CNetAudioVSTopology : public IMiniportTopology, public CUnknown {
 public:
     DECLARE_STD_UNKNOWN();
-    DEFINE_STD_CONSTRUCTOR(COpenDVSTopology);
-    ~COpenDVSTopology() override = default;
+    DEFINE_STD_CONSTRUCTOR(CNetAudioVSTopology);
+    ~CNetAudioVSTopology() override = default;
 
     IMP_IMiniportTopology;
 
@@ -115,7 +115,7 @@ private:
     PPORTTOPOLOGY port_ = nullptr;
 };
 
-STDMETHODIMP_(NTSTATUS) COpenDVSTopology::NonDelegatingQueryInterface(
+STDMETHODIMP_(NTSTATUS) CNetAudioVSTopology::NonDelegatingQueryInterface(
     _In_ REFIID riid,
     _COM_Outptr_ PVOID* ppvObject
 ) {
@@ -134,7 +134,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSTopology::NonDelegatingQueryInterface(
     return STATUS_SUCCESS;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSTopology::Init(
+STDMETHODIMP_(NTSTATUS) CNetAudioVSTopology::Init(
     _In_ PUNKNOWN UnknownAdapter,
     _In_ PRESOURCELIST ResourceList,
     _In_ PPORTTOPOLOGY Port
@@ -146,7 +146,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSTopology::Init(
     return STATUS_SUCCESS;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSTopology::GetDescription(
+STDMETHODIMP_(NTSTATUS) CNetAudioVSTopology::GetDescription(
     _Out_ PPCFILTER_DESCRIPTOR* Description
 ) {
     if (!Description) return STATUS_INVALID_PARAMETER;
@@ -154,7 +154,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSTopology::GetDescription(
     return STATUS_SUCCESS;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSTopology::DataRangeIntersection(
+STDMETHODIMP_(NTSTATUS) CNetAudioVSTopology::DataRangeIntersection(
     _In_ ULONG PinId,
     _In_ PKSDATARANGE DataRange,
     _In_ PKSDATARANGE MatchingDataRange,
@@ -180,5 +180,5 @@ NTSTATUS CreateMiniportTopology(
     _In_  POOL_TYPE PoolType
 ) {
     UNREFERENCED_PARAMETER(ClassId);
-    STD_CREATE_BODY_WITH_TAG_(COpenDVSTopology, Unknown, UnknownOuter, PoolType, OPENDVS_POOL_TAG, PMINIPORTTOPOLOGY);
+    STD_CREATE_BODY_WITH_TAG_(CNetAudioVSTopology, Unknown, UnknownOuter, PoolType, NETAUDIOVS_POOL_TAG, PMINIPORTTOPOLOGY);
 }

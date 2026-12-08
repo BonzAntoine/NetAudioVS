@@ -17,8 +17,8 @@
     <MinimumVisualStudioVersion>12.0</MinimumVisualStudioVersion>
     <Configuration>Release</Configuration>
     <Platform Condition="'$(Platform)' == ''">x64</Platform>
-    <RootNamespace>OpenDVS_WaveRT</RootNamespace>
-    <ProjectName>OpenDVS_WaveRT</ProjectName>
+    <RootNamespace>NetAudioVS_WaveRT</RootNamespace>
+    <ProjectName>NetAudioVS_WaveRT</ProjectName>
     <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
@@ -44,7 +44,7 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup>
-    <TargetName>OpenDVS_WaveRT</TargetName>
+    <TargetName>NetAudioVS_WaveRT</TargetName>
     <OutDir>$(ProjectDir)out\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(ProjectDir)obj\$(Platform)\$(Configuration)\</IntDir>
     <SignMode>Off</SignMode>
@@ -73,7 +73,7 @@
     <ClCompile Include="wavert.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <Inf Include="OpenDVS_WaveRT.inf" />
+    <Inf Include="NetAudioVS_WaveRT.inf" />
     <FilesToPackage Include="$(TargetPath)" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

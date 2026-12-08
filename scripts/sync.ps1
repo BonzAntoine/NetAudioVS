@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Safe Windows <-> GitHub sync helper for OpenDVS.
+Safe Windows <-> GitHub sync helper for NetAudioVS.
 Examples:
   .\scripts\sync.ps1 -Action pull
   .\scripts\sync.ps1 -Action push -Message "feat(windows): update WDM"
@@ -17,7 +17,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$TaskName = "OpenDVS-GitAutoSync"
+$TaskName = "NetAudioVS-GitAutoSync"
 
 function Test-ConflictActive {
     $gitDir = (git -C $Repo rev-parse --git-dir).Trim()

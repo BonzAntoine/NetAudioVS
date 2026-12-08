@@ -10,7 +10,7 @@ enum WavePin {
 };
 
 constexpr ULONG kDefaultSampleRate = 48000;
-constexpr ULONG kMaxChannels = OPENDVS_WDM_MAX_CHANNELS;
+constexpr ULONG kMaxChannels = NETAUDIOVS_WDM_MAX_CHANNELS;
 
 // Discrete 32-bit and 16-bit PCM ranges at 48 kHz (Windows Audio Engine shared-mode
 // requires 16-bit or 32-bit containers; 24-bit packed is not supported as mix format).
@@ -69,7 +69,7 @@ static PKSDATARANGE g_WaveBridgeRangePtrs[] = {
 };
 
 static PCPIN_DESCRIPTOR g_WavePins[] = {
-    // 0: Wave Render Sink (System -> OpenDVS Playback)
+    // 0: Wave Render Sink (System -> NetAudioVS Playback)
     {
         4, 4, 0, nullptr,
         {
@@ -108,7 +108,7 @@ static PCPIN_DESCRIPTOR g_WavePins[] = {
             0
         }
     },
-    // 3: Wave Capture Source (OpenDVS Capture -> System)
+    // 3: Wave Capture Source (NetAudioVS Capture -> System)
     {
         4, 4, 0, nullptr,
         {
@@ -207,16 +207,16 @@ static bool ParseWaveFormat(
     return true;
 }
 
-class COpenDVSWaveRT;
+class CNetAudioVSWaveRT;
 
-class COpenDVSWaveRTStream : public IMiniportWaveRTStreamNotification, public CUnknown {
+class CNetAudioVSWaveRTStream : public IMiniportWaveRTStreamNotification, public CUnknown {
 public:
     DECLARE_STD_UNKNOWN();
-    COpenDVSWaveRTStream(PUNKNOWN UnknownOuter);
-    ~COpenDVSWaveRTStream() override;
+    CNetAudioVSWaveRTStream(PUNKNOWN UnknownOuter);
+    ~CNetAudioVSWaveRTStream() override;
 
     NTSTATUS Init(
-        _In_ COpenDVSWaveRT* Miniport,
+        _In_ CNetAudioVSWaveRT* Miniport,
         _In_ PPORTWAVERTSTREAM PortStream,
         _In_ BOOLEAN Capture,
         _In_ PKSDATAFORMAT DataFormat
@@ -233,7 +233,7 @@ private:
     void TransferCaptureFrames(ULONG frames);
     void SignalNotifications(ULONG prevOffset, ULONG newOffset);
 
-    COpenDVSWaveRT* miniport_ = nullptr;
+    CNetAudioVSWaveRT* miniport_ = nullptr;
     PPORTWAVERTSTREAM port_stream_ = nullptr;
     BOOLEAN capture_ = FALSE;
     KSSTATE state_ = KSSTATE_STOP;
@@ -265,14 +265,14 @@ private:
 
     static constexpr ULONG kMaxNotifyEvents = 8;
     PKEVENT notify_events_[kMaxNotifyEvents]{};
-    INT32 scratch_frames_[512 * OPENDVS_WDM_MAX_CHANNELS]{};
+    INT32 scratch_frames_[512 * NETAUDIOVS_WDM_MAX_CHANNELS]{};
 };
 
-class COpenDVSWaveRT : public IMiniportWaveRT, public CUnknown {
+class CNetAudioVSWaveRT : public IMiniportWaveRT, public CUnknown {
 public:
     DECLARE_STD_UNKNOWN();
-    DEFINE_STD_CONSTRUCTOR(COpenDVSWaveRT);
-    ~COpenDVSWaveRT() override = default;
+    DEFINE_STD_CONSTRUCTOR(CNetAudioVSWaveRT);
+    ~CNetAudioVSWaveRT() override = default;
 
     IMP_IMiniportWaveRT;
 
@@ -280,18 +280,18 @@ private:
     PPORTWAVERT port_ = nullptr;
 };
 
-// ------------------------------------------------ COpenDVSWaveRTStream --
+// ------------------------------------------------ CNetAudioVSWaveRTStream --
 
-COpenDVSWaveRTStream::COpenDVSWaveRTStream(PUNKNOWN UnknownOuter)
+CNetAudioVSWaveRTStream::CNetAudioVSWaveRTStream(PUNKNOWN UnknownOuter)
     : CUnknown(UnknownOuter) {
     KeInitializeSpinLock(&state_lock_);
-    ex_timer_ = ExAllocateTimer(&COpenDVSWaveRTStream::ExtTimerCallback, this, EX_TIMER_HIGH_RESOLUTION);
+    ex_timer_ = ExAllocateTimer(&CNetAudioVSWaveRTStream::ExtTimerCallback, this, EX_TIMER_HIGH_RESOLUTION);
     KeInitializeTimer(&timer_);
-    KeInitializeDpc(&dpc_, &COpenDVSWaveRTStream::TimerDpcRoutine, this);
+    KeInitializeDpc(&dpc_, &CNetAudioVSWaveRTStream::TimerDpcRoutine, this);
     timer_initialized_ = true;
 }
 
-COpenDVSWaveRTStream::~COpenDVSWaveRTStream() {
+CNetAudioVSWaveRTStream::~CNetAudioVSWaveRTStream() {
     if (ex_timer_) {
         ExDeleteTimer(ex_timer_, TRUE, TRUE, nullptr);
         ex_timer_ = nullptr;
@@ -303,9 +303,9 @@ COpenDVSWaveRTStream::~COpenDVSWaveRTStream() {
     }
     if (state_ == KSSTATE_RUN) {
         if (capture_) {
-            InterlockedDecrement(&g_OpenDvsState.capture_active);
+            InterlockedDecrement(&g_NetAudioVSState.capture_active);
         } else {
-            InterlockedDecrement(&g_OpenDvsState.render_active);
+            InterlockedDecrement(&g_NetAudioVSState.render_active);
         }
     }
     if (buffer_ && mdl_) {
@@ -326,7 +326,7 @@ COpenDVSWaveRTStream::~COpenDVSWaveRTStream() {
     }
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::NonDelegatingQueryInterface(
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRTStream::NonDelegatingQueryInterface(
     _In_ REFIID riid,
     _COM_Outptr_ PVOID* ppvObject
 ) {
@@ -345,8 +345,8 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::NonDelegatingQueryInterface(
     return STATUS_SUCCESS;
 }
 
-NTSTATUS COpenDVSWaveRTStream::Init(
-    _In_ COpenDVSWaveRT* Miniport,
+NTSTATUS CNetAudioVSWaveRTStream::Init(
+    _In_ CNetAudioVSWaveRT* Miniport,
     _In_ PPORTWAVERTSTREAM PortStream,
     _In_ BOOLEAN Capture,
     _In_ PKSDATAFORMAT DataFormat
@@ -362,16 +362,16 @@ NTSTATUS COpenDVSWaveRTStream::Init(
     capture_ = Capture;
 
     if (capture_) {
-        InterlockedExchange(&g_OpenDvsState.rx_channels, channels_);
+        InterlockedExchange(&g_NetAudioVSState.rx_channels, channels_);
     } else {
-        InterlockedExchange(&g_OpenDvsState.tx_channels, channels_);
+        InterlockedExchange(&g_NetAudioVSState.tx_channels, channels_);
     }
-    InterlockedExchange(reinterpret_cast<volatile LONG*>(&g_OpenDvsState.sample_rate),
+    InterlockedExchange(reinterpret_cast<volatile LONG*>(&g_NetAudioVSState.sample_rate),
                         static_cast<LONG>(sample_rate_));
     return STATUS_SUCCESS;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::SetFormat(_In_ PKSDATAFORMAT DataFormat) {
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRTStream::SetFormat(_In_ PKSDATAFORMAT DataFormat) {
     USHORT ch = 0, bps = 0, vbps = 0;
     ULONG sr = 0, ba = 0;
     if (!ParseWaveFormat(DataFormat, &ch, &sr, &bps, &vbps, &ba)) {
@@ -391,7 +391,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::SetFormat(_In_ PKSDATAFORMAT DataF
     return STATUS_SUCCESS;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::SetState(_In_ KSSTATE State) {
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRTStream::SetState(_In_ KSSTATE State) {
     KIRQL oldIrql;
     KeAcquireSpinLock(&state_lock_, &oldIrql);
     const KSSTATE prev = state_;
@@ -402,15 +402,15 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::SetState(_In_ KSSTATE State) {
         total_frames_ = 0;
         bytes_since_notify_ = 0;
         if (capture_) {
-            if (InterlockedIncrement(&g_OpenDvsState.capture_active) == 1) {
-                g_OpenDvsState.rx_ring.Reset();
+            if (InterlockedIncrement(&g_NetAudioVSState.capture_active) == 1) {
+                g_NetAudioVSState.rx_ring.Reset();
             }
-            InterlockedExchange(&g_OpenDvsState.rx_channels, channels_);
+            InterlockedExchange(&g_NetAudioVSState.rx_channels, channels_);
         } else {
-            if (InterlockedIncrement(&g_OpenDvsState.render_active) == 1) {
-                g_OpenDvsState.tx_ring.Reset();
+            if (InterlockedIncrement(&g_NetAudioVSState.render_active) == 1) {
+                g_NetAudioVSState.tx_ring.Reset();
             }
-            InterlockedExchange(&g_OpenDvsState.tx_channels, channels_);
+            InterlockedExchange(&g_NetAudioVSState.tx_channels, channels_);
         }
         timer_running_ = true;
         if (ex_timer_) {
@@ -430,9 +430,9 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::SetState(_In_ KSSTATE State) {
             timer_running_ = false;
         }
         if (capture_) {
-            InterlockedDecrement(&g_OpenDvsState.capture_active);
+            InterlockedDecrement(&g_NetAudioVSState.capture_active);
         } else {
-            InterlockedDecrement(&g_OpenDvsState.render_active);
+            InterlockedDecrement(&g_NetAudioVSState.render_active);
         }
     }
 
@@ -448,7 +448,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::SetState(_In_ KSSTATE State) {
     return STATUS_SUCCESS;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::GetPosition(_Out_ PKSAUDIO_POSITION Position) {
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRTStream::GetPosition(_Out_ PKSAUDIO_POSITION Position) {
     if (!Position) return STATUS_INVALID_PARAMETER;
     KIRQL oldIrql;
     KeAcquireSpinLock(&state_lock_, &oldIrql);
@@ -470,7 +470,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::GetPosition(_Out_ PKSAUDIO_POSITIO
     return STATUS_SUCCESS;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::AllocateAudioBuffer(
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRTStream::AllocateAudioBuffer(
     _In_  ULONG RequestedSize,
     _Out_ PMDL* AudioBufferMdl,
     _Out_ ULONG* ActualSize,
@@ -481,14 +481,14 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::AllocateAudioBuffer(
                                           ActualSize, OffsetFromFirstPage, CacheType);
 }
 
-STDMETHODIMP_(VOID) COpenDVSWaveRTStream::FreeAudioBuffer(
+STDMETHODIMP_(VOID) CNetAudioVSWaveRTStream::FreeAudioBuffer(
     _In_opt_ PMDL AudioBufferMdl,
     _In_     ULONG BufferSize
 ) {
     FreeBufferWithNotification(AudioBufferMdl, BufferSize);
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::AllocateBufferWithNotification(
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRTStream::AllocateBufferWithNotification(
     _In_  ULONG NotificationCount,
     _In_  ULONG RequestedSize,
     _Out_ PMDL* AudioBufferMdl,
@@ -536,7 +536,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::AllocateBufferWithNotification(
     return STATUS_SUCCESS;
 }
 
-STDMETHODIMP_(VOID) COpenDVSWaveRTStream::FreeBufferWithNotification(
+STDMETHODIMP_(VOID) CNetAudioVSWaveRTStream::FreeBufferWithNotification(
     _In_ PMDL AudioBufferMdl,
     _In_ ULONG BufferSize
 ) {
@@ -553,7 +553,7 @@ STDMETHODIMP_(VOID) COpenDVSWaveRTStream::FreeBufferWithNotification(
     buffer_frames_ = 0;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::RegisterNotificationEvent(_In_ PKEVENT NotificationEvent) {
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRTStream::RegisterNotificationEvent(_In_ PKEVENT NotificationEvent) {
     if (!NotificationEvent) return STATUS_INVALID_PARAMETER;
     KIRQL oldIrql;
     KeAcquireSpinLock(&state_lock_, &oldIrql);
@@ -569,7 +569,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::RegisterNotificationEvent(_In_ PKE
     return status;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::UnregisterNotificationEvent(_In_ PKEVENT NotificationEvent) {
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRTStream::UnregisterNotificationEvent(_In_ PKEVENT NotificationEvent) {
     if (!NotificationEvent) return STATUS_INVALID_PARAMETER;
     KIRQL oldIrql;
     KeAcquireSpinLock(&state_lock_, &oldIrql);
@@ -585,24 +585,24 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::UnregisterNotificationEvent(_In_ P
     return status;
 }
 
-STDMETHODIMP_(VOID) COpenDVSWaveRTStream::GetHWLatency(_Out_ KSRTAUDIO_HWLATENCY* hwLatency) {
+STDMETHODIMP_(VOID) CNetAudioVSWaveRTStream::GetHWLatency(_Out_ KSRTAUDIO_HWLATENCY* hwLatency) {
     if (!hwLatency) return;
     hwLatency->FifoSize = 0;
     hwLatency->ChipsetDelay = 0;
     hwLatency->CodecDelay = (sample_rate_ / 1000) * block_align_; // 1 ms pacing
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::GetPositionRegister(_Out_ KSRTAUDIO_HWREGISTER* Register) {
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRTStream::GetPositionRegister(_Out_ KSRTAUDIO_HWREGISTER* Register) {
     UNREFERENCED_PARAMETER(Register);
     return STATUS_NOT_SUPPORTED;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRTStream::GetClockRegister(_Out_ KSRTAUDIO_HWREGISTER* Register) {
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRTStream::GetClockRegister(_Out_ KSRTAUDIO_HWREGISTER* Register) {
     UNREFERENCED_PARAMETER(Register);
     return STATUS_NOT_SUPPORTED;
 }
 
-void COpenDVSWaveRTStream::TimerDpcRoutine(
+void CNetAudioVSWaveRTStream::TimerDpcRoutine(
     _In_ PKDPC Dpc,
     _In_opt_ PVOID DeferredContext,
     _In_opt_ PVOID SystemArgument1,
@@ -611,20 +611,20 @@ void COpenDVSWaveRTStream::TimerDpcRoutine(
     UNREFERENCED_PARAMETER(Dpc);
     UNREFERENCED_PARAMETER(SystemArgument1);
     UNREFERENCED_PARAMETER(SystemArgument2);
-    auto* self = static_cast<COpenDVSWaveRTStream*>(DeferredContext);
+    auto* self = static_cast<CNetAudioVSWaveRTStream*>(DeferredContext);
     if (self) self->ProcessTick();
 }
 
-void COpenDVSWaveRTStream::ExtTimerCallback(
+void CNetAudioVSWaveRTStream::ExtTimerCallback(
     _In_ PEX_TIMER Timer,
     _In_opt_ PVOID Context
 ) {
     UNREFERENCED_PARAMETER(Timer);
-    auto* self = static_cast<COpenDVSWaveRTStream*>(Context);
+    auto* self = static_cast<CNetAudioVSWaveRTStream*>(Context);
     if (self) self->ProcessTick();
 }
 
-void COpenDVSWaveRTStream::ProcessTick() {
+void CNetAudioVSWaveRTStream::ProcessTick() {
     KIRQL oldIrql;
     KeAcquireSpinLock(&state_lock_, &oldIrql);
     if (state_ != KSSTATE_RUN || !buffer_ || buffer_bytes_ == 0 || block_align_ == 0 || qpc_freq_.QuadPart == 0) {
@@ -641,7 +641,7 @@ void COpenDVSWaveRTStream::ProcessTick() {
     }
 
     const ULONGLONG gap = targetFrames - total_frames_;
-    if (gap > static_cast<ULONGLONG>(OPENDVS_RING_CAPACITY_FRAMES)) {
+    if (gap > static_cast<ULONGLONG>(NETAUDIOVS_RING_CAPACITY_FRAMES)) {
         // Long sleep/stall: resync timeline without bursting stale frames.
         total_frames_ = targetFrames;
         KeReleaseSpinLock(&state_lock_, oldIrql);
@@ -666,7 +666,7 @@ void COpenDVSWaveRTStream::ProcessTick() {
     KeReleaseSpinLock(&state_lock_, oldIrql);
 }
 
-void COpenDVSWaveRTStream::TransferRenderFrames(ULONG frames) {
+void CNetAudioVSWaveRTStream::TransferRenderFrames(ULONG frames) {
     const USHORT ch = channels_;
     ULONG offset = dma_offset_bytes_;
     for (ULONG f = 0; f < frames; ++f) {
@@ -690,12 +690,12 @@ void COpenDVSWaveRTStream::TransferRenderFrames(ULONG frames) {
         if (offset >= buffer_bytes_) offset = 0;
     }
     dma_offset_bytes_ = offset;
-    g_OpenDvsState.tx_ring.PushFrames(scratch_frames_, frames, ch);
+    g_NetAudioVSState.tx_ring.PushFrames(scratch_frames_, frames, ch);
 }
 
-void COpenDVSWaveRTStream::TransferCaptureFrames(ULONG frames) {
+void CNetAudioVSWaveRTStream::TransferCaptureFrames(ULONG frames) {
     const USHORT ch = channels_;
-    g_OpenDvsState.rx_ring.PullFrames(scratch_frames_, frames, ch);
+    g_NetAudioVSState.rx_ring.PullFrames(scratch_frames_, frames, ch);
     ULONG offset = dma_offset_bytes_;
     for (ULONG f = 0; f < frames; ++f) {
         for (USHORT c = 0; c < ch; ++c) {
@@ -718,7 +718,7 @@ void COpenDVSWaveRTStream::TransferCaptureFrames(ULONG frames) {
     dma_offset_bytes_ = offset;
 }
 
-void COpenDVSWaveRTStream::SignalNotifications(ULONG prevOffset, ULONG newOffset) {
+void CNetAudioVSWaveRTStream::SignalNotifications(ULONG prevOffset, ULONG newOffset) {
     if (notification_count_ == 0 || buffer_bytes_ == 0) return;
     const ULONG periodBytes = buffer_bytes_ / notification_count_;
     if (periodBytes == 0) return;
@@ -737,9 +737,9 @@ void COpenDVSWaveRTStream::SignalNotifications(ULONG prevOffset, ULONG newOffset
     }
 }
 
-// ------------------------------------------------------ COpenDVSWaveRT --
+// ------------------------------------------------------ CNetAudioVSWaveRT --
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRT::NonDelegatingQueryInterface(
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRT::NonDelegatingQueryInterface(
     _In_ REFIID riid,
     _COM_Outptr_ PVOID* ppvObject
 ) {
@@ -758,7 +758,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRT::NonDelegatingQueryInterface(
     return STATUS_SUCCESS;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRT::Init(
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRT::Init(
     _In_ PUNKNOWN UnknownAdapter,
     _In_ PRESOURCELIST ResourceList,
     _In_ PPORTWAVERT Port
@@ -770,7 +770,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRT::Init(
     return STATUS_SUCCESS;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRT::GetDescription(
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRT::GetDescription(
     _Out_ PPCFILTER_DESCRIPTOR* Description
 ) {
     if (!Description) return STATUS_INVALID_PARAMETER;
@@ -778,7 +778,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRT::GetDescription(
     return STATUS_SUCCESS;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRT::DataRangeIntersection(
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRT::DataRangeIntersection(
     _In_ ULONG PinId,
     _In_ PKSDATARANGE ClientDataRange,
     _In_ PKSDATARANGE MyDataRange,
@@ -857,7 +857,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRT::DataRangeIntersection(
     return STATUS_SUCCESS;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRT::NewStream(
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRT::NewStream(
     _Out_ PMINIPORTWAVERTSTREAM* Stream,
     _In_  PPORTWAVERTSTREAM      PortStream,
     _In_  ULONG                  Pin,
@@ -867,7 +867,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRT::NewStream(
     UNREFERENCED_PARAMETER(Pin);
     if (!Stream || !PortStream || !DataFormat) return STATUS_INVALID_PARAMETER;
 
-    auto* obj = new(NonPagedPoolNx, OPENDVS_POOL_TAG) COpenDVSWaveRTStream(nullptr);
+    auto* obj = new(NonPagedPoolNx, NETAUDIOVS_POOL_TAG) CNetAudioVSWaveRTStream(nullptr);
     if (!obj) return STATUS_INSUFFICIENT_RESOURCES;
 
     const NTSTATUS status = obj->Init(this, PortStream, Capture, DataFormat);
@@ -881,7 +881,7 @@ STDMETHODIMP_(NTSTATUS) COpenDVSWaveRT::NewStream(
     return STATUS_SUCCESS;
 }
 
-STDMETHODIMP_(NTSTATUS) COpenDVSWaveRT::GetDeviceDescription(
+STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRT::GetDeviceDescription(
     _Out_ PDEVICE_DESCRIPTION DeviceDescription
 ) {
     if (!DeviceDescription) return STATUS_INVALID_PARAMETER;
@@ -904,5 +904,5 @@ NTSTATUS CreateMiniportWaveRT(
     _In_  POOL_TYPE PoolType
 ) {
     UNREFERENCED_PARAMETER(ClassId);
-    STD_CREATE_BODY_WITH_TAG_(COpenDVSWaveRT, Unknown, UnknownOuter, PoolType, OPENDVS_POOL_TAG, PMINIPORTWAVERT);
+    STD_CREATE_BODY_WITH_TAG_(CNetAudioVSWaveRT, Unknown, UnknownOuter, PoolType, NETAUDIOVS_POOL_TAG, PMINIPORTWAVERT);
 }

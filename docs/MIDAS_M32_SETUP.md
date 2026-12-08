@@ -1,6 +1,6 @@
 # Midas M32 Live + Klark Teknik DN32-DANTE Setup Guide
 
-Practical guide for connecting a **Midas M32 Live** (with a **Klark Teknik DN32-DANTE** expansion card) to **OpenDVS** over a local church network.
+Practical guide for connecting a **Midas M32 Live** (with a **Klark Teknik DN32-DANTE** expansion card) to **NetAudioVS** over a local church network.
 
 ---
 
@@ -47,11 +47,11 @@ Make sure internal M32 routing is patched to/from the Expansion Card (`Card`):
 
 ## 4. Routing Computer → M32 (Using Dante Controller)
 
-1. Launch **OpenDVS** on Mac/Windows using the church Ethernet interface and TX flow configuration (e.g., `OpenDVS-TX-1`, multicast `239.69.10.1`, port `5004`, 8 channels).
+1. Launch **NetAudioVS** on Mac/Windows using the church Ethernet interface and TX flow configuration (e.g., `NetAudioVS-TX-1`, multicast `239.69.10.1`, port `5004`, 8 channels).
 2. In **Dante Controller**, open the **Routing** tab:
-   - Scroll to the far right of the **Transmitters** section — streams from OpenDVS appear in **blue** (indicating third-party AES67).
+   - Scroll to the far right of the **Transmitters** section — streams from NetAudioVS appear in **blue** (indicating third-party AES67).
    - Alternatively, open **Device View (DN32-DANTE) → Receive** tab and check **Available Channels** at the bottom.
-3. Click the crosspoint connecting the **OpenDVS (blue)** transmitter channels to **DN32-DANTE Receive Channels 1–8**.
+3. Click the crosspoint connecting the **NetAudioVS (blue)** transmitter channels to **DN32-DANTE Receive Channels 1–8**.
 4. Wait for the green checkmark icon to appear; audio from your DAW/computer now feeds `Card In 1–8` on the Midas M32 Live.
 
 ---
@@ -65,17 +65,17 @@ Because Dante Controller cannot remotely configure *Receive* subscriptions on th
 3. **Check the "AES67" checkbox** in the Create Multicast Flow dialog (mandatory; if left unchecked, DN32-DANTE creates a standard Dante multicast flow instead of AES67!).
 4. Select up to **8 channels** per flow (e.g., Transmit Ch 1–8 for Flow 1; create Flow 2 for Ch 9–16 if more channels are needed).
 5. DN32-DANTE will announce that stream via SAP/SDP.
-6. In the **OpenDVS** app, discovered streams appear automatically → select that DN32-DANTE stream to route it into Virtual Soundcard input channels (Ch 1–8, 9–16, etc.).
+6. In the **NetAudioVS** app, discovered streams appear automatically → select that DN32-DANTE stream to route it into Virtual Soundcard input channels (Ch 1–8, 9–16, etc.).
 
 ---
 
 ## 6. Quick Troubleshooting
 
-- **OpenDVS stream does not appear in Dante Controller:**
-  - Verify Mac/PC is using the correct wired **Ethernet** interface (not Wi-Fi) when running OpenDVS.
+- **NetAudioVS stream does not appear in Dante Controller:**
+  - Verify Mac/PC is using the correct wired **Ethernet** interface (not Wi-Fi) when running NetAudioVS.
   - Check that macOS/Windows firewalls do not block UDP ports `9875` (SAP), `319`/`320` (PTPv2), and `5004+` (RTP).
   - Verify the TX multicast prefix is in `239.x.x.x` and on the same subnet as DN32-DANTE.
 - **Audio has clicks / glitches:**
-  - Verify both M32 and OpenDVS are set to **48 kHz**.
-  - Increase the OpenDVS latency buffer from `4 ms` to `6 ms` or `10 ms`.
-  - Confirm PTPv2 status in OpenDVS is `LOCKED` to the DN32-DANTE clock and not dropping due to cables or switch EEE.
+  - Verify both M32 and NetAudioVS are set to **48 kHz**.
+  - Increase the NetAudioVS latency buffer from `4 ms` to `6 ms` or `10 ms`.
+  - Confirm PTPv2 status in NetAudioVS is `LOCKED` to the DN32-DANTE clock and not dropping due to cables or switch EEE.

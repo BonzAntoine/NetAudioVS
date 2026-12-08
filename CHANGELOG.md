@@ -1,6 +1,14 @@
 # Changelog
 
-All notable changes to the **OpenDVS** project are documented in this file.
+All notable changes to the **NetAudioVS** (formerly **OpenDVS**) project are documented in this file.
+
+## [0.4.0] - 2026-12-08
+
+### Changed
+- **Project Rebrand (`OpenDVS` -> `NetAudioVS`):**
+  - Renamed the application, CLI daemon (`netaudiovs`), Control Panel (`NetAudioVSControl.exe` / `NetAudioVS.app`), ASIO driver (`NetAudioVS_ASIO.dll`), WDM WaveRT driver (`NetAudioVS_WaveRT.sys` / `NetAudioVS Speakers` & `NetAudioVS Line`), macOS CoreAudio HAL (`NetAudioVS.driver`), installer (`NetAudioVS-Setup.exe`), shared-memory bridge (`NetAudioVSShmV1`), documentation, and tests from `OpenDVS` to **NetAudioVS** while preserving all audio/network functionality.
+  - Added MIT `LICENSE` with third-party SDK & trademark notices.
+  - Bumped version metadata to `0.4.0`.
 
 ## [0.3.12] - 2026-12-08
 

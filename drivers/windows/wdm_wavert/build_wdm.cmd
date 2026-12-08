@@ -19,7 +19,7 @@ if not defined MSBUILD (
 )
 
 echo MSBuild: %MSBUILD%
-"%MSBUILD%" "%HERE%OpenDVS_WaveRT.vcxproj" ^
+"%MSBUILD%" "%HERE%NetAudioVS_WaveRT.vcxproj" ^
   /t:Build ^
   /p:Configuration=%CONFIG% ^
   /p:Platform=x64 ^
@@ -29,5 +29,5 @@ if errorlevel 1 exit /b %errorlevel%
 
 echo.
 echo Built WDM package in:
-echo   %HERE%out\x64\%CONFIG%\OpenDVS_WaveRT\
-dir /b "%HERE%out\x64\%CONFIG%\OpenDVS_WaveRT\" 2>nul
+echo   %HERE%out\x64\%CONFIG%\NetAudioVS_WaveRT\
+dir /b "%HERE%out\x64\%CONFIG%\NetAudioVS_WaveRT\" 2>nul

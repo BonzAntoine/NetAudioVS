@@ -1,4 +1,4 @@
-// OpenDVS native Windows control panel — dark card UI matching the macOS app.
+// NetAudioVS native Windows control panel — dark card UI matching the macOS app.
 // Zero extra GUI dependencies; pure Win32 + GDI + optional Win10/11 DWM/UxTheme dark hints.
 #include <windows.h>
 #include <commctrl.h>
@@ -153,7 +153,7 @@ int mtxHoverCol = -1, mtxHoverRow = -1;
 struct WasapiChoice { bool enabled = false; bool loopback = false; std::string id; };
 struct SavedConfig {
     std::string iface_ip;
-    std::wstring device_name = L"OpenDVS";
+    std::wstring device_name = L"NetAudioVS";
     std::wstring tx = L"16";
     std::wstring rx = L"16";
     int latency_idx = 0;
@@ -226,7 +226,7 @@ std::string narrow(const std::wstring& s) {
 std::wstring routing_path() {
     wchar_t appdata[MAX_PATH]{};
     DWORD n = GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
-    std::wstring dir = (n > 0 && n < MAX_PATH) ? (std::wstring(appdata) + L"\\OpenDVS") : L".";
+    std::wstring dir = (n > 0 && n < MAX_PATH) ? (std::wstring(appdata) + L"\\NetAudioVS") : L".";
     CreateDirectoryW(dir.c_str(), nullptr);
     return dir + L"\\routing.txt";
 }
@@ -377,30 +377,30 @@ void rebuild_matrix_columns() {
 std::wstring config_path() {
     wchar_t appdata[MAX_PATH]{};
     DWORD n = GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
-    std::wstring dir = (n > 0 && n < MAX_PATH) ? (std::wstring(appdata) + L"\\OpenDVS") : L".";
+    std::wstring dir = (n > 0 && n < MAX_PATH) ? (std::wstring(appdata) + L"\\NetAudioVS") : L".";
     CreateDirectoryW(dir.c_str(), nullptr);
     return dir + L"\\config.ini";
 }
 
 std::wstring ini_get(const std::wstring& path, const wchar_t* key, const wchar_t* def) {
     wchar_t buf[1024]{};
-    GetPrivateProfileStringW(L"OpenDVS", key, def, buf, 1024, path.c_str());
+    GetPrivateProfileStringW(L"NetAudioVS", key, def, buf, 1024, path.c_str());
     return buf;
 }
 
 int ini_get_int(const std::wstring& path, const wchar_t* key, int def) {
-    return static_cast<int>(GetPrivateProfileIntW(L"OpenDVS", key, def, path.c_str()));
+    return static_cast<int>(GetPrivateProfileIntW(L"NetAudioVS", key, def, path.c_str()));
 }
 
 void ini_set(const std::wstring& path, const wchar_t* key, const std::wstring& val) {
-    WritePrivateProfileStringW(L"OpenDVS", key, val.c_str(), path.c_str());
+    WritePrivateProfileStringW(L"NetAudioVS", key, val.c_str(), path.c_str());
 }
 
 void load_config() {
     std::wstring p = config_path();
     savedCfg.iface_ip = narrow(ini_get(p, L"InterfaceIp", L""));
-    savedCfg.device_name = ini_get(p, L"DeviceName", L"OpenDVS");
-    if (savedCfg.device_name == L"OpenDVS-Church") savedCfg.device_name = L"OpenDVS";
+    savedCfg.device_name = ini_get(p, L"DeviceName", L"NetAudioVS");
+    if (savedCfg.device_name == L"NetAudioVS-Church") savedCfg.device_name = L"NetAudioVS";
     savedCfg.tx = ini_get(p, L"TxChannels", L"16");
     savedCfg.rx = ini_get(p, L"RxChannels", L"16");
     savedCfg.latency_idx = ini_get_int(p, L"LatencyIndex", 0);
@@ -786,22 +786,22 @@ void start_daemon() {
     if (child.hProcess) return;
     LRESULT sel = SendMessageW(ifaceBox, CB_GETCURSEL, 0, 0);
     if (sel == CB_ERR || static_cast<size_t>(sel) >= interfaces.size()) {
-        MessageBoxW(win, L"Select a network interface first.", L"OpenDVS", MB_ICONWARNING);
+        MessageBoxW(win, L"Select a network interface first.", L"NetAudioVS", MB_ICONWARNING);
         return;
     }
     const std::wstring chStr = std::to_wstring(selected_channel_count());
     auto tx = chStr, rx = chStr, name = value(nameEdit), toneCh = value(toneChEdit);
     LRESULT li = SendMessageW(latBox, CB_GETCURSEL, 0, 0);
     if (tx.empty() || rx.empty() || li == CB_ERR) {
-        MessageBoxW(win, L"Set TX/RX channels and latency.", L"OpenDVS", MB_ICONWARNING);
+        MessageBoxW(win, L"Set TX/RX channels and latency.", L"NetAudioVS", MB_ICONWARNING);
         return;
     }
     save_config();
     save_routing();
 
-    auto exe = sibling(L"opendvs.exe");
+    auto exe = sibling(L"netaudiovs.exe");
     if (exe.empty() || GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        MessageBoxW(win, L"opendvs.exe missing. Run build_windows.cmd first.", L"OpenDVS", MB_ICONERROR);
+        MessageBoxW(win, L"netaudiovs.exe missing. Run build_windows.cmd first.", L"NetAudioVS", MB_ICONERROR);
         return;
     }
 
@@ -886,16 +886,16 @@ LRESULT CALLBACK dark_combo_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT
     case WM_ERASEBKGND:
         return 1;
     case WM_MOUSEMOVE:
-        if (!GetPropW(hwnd, L"OpenDvsHover")) {
-            SetPropW(hwnd, L"OpenDvsHover", reinterpret_cast<HANDLE>(1));
+        if (!GetPropW(hwnd, L"NetAudioVSHover")) {
+            SetPropW(hwnd, L"NetAudioVSHover", reinterpret_cast<HANDLE>(1));
             TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
             TrackMouseEvent(&tme);
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         break;
     case WM_MOUSELEAVE:
-        if (GetPropW(hwnd, L"OpenDvsHover")) {
-            RemovePropW(hwnd, L"OpenDvsHover");
+        if (GetPropW(hwnd, L"NetAudioVSHover")) {
+            RemovePropW(hwnd, L"NetAudioVSHover");
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         break;
@@ -926,7 +926,7 @@ LRESULT CALLBACK dark_combo_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT
             DeleteObject(pbg);
 
             const bool disabled = !IsWindowEnabled(hwnd);
-            const bool hovered = GetPropW(hwnd, L"OpenDvsHover") != nullptr;
+            const bool hovered = GetPropW(hwnd, L"NetAudioVSHover") != nullptr;
             const bool dropped = (SendMessageW(hwnd, CB_GETDROPPEDSTATE, 0, 0) != 0);
             const bool focused = (GetFocus() == hwnd);
 
@@ -985,7 +985,7 @@ LRESULT CALLBACK dark_combo_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT
         return 0;
     }
     case WM_NCDESTROY:
-        RemovePropW(hwnd, L"OpenDvsHover");
+        RemovePropW(hwnd, L"NetAudioVSHover");
         RemoveWindowSubclass(hwnd, dark_combo_proc, 1);
         break;
     }
@@ -1332,9 +1332,9 @@ void paint_chrome(HWND hwnd) {
     SelectObject(mem, fTitle);
     const int titleX = gHdrIcon ? 54 : 52;
     RECT titleRc{titleX, 10, 240, 42};
-    DrawTextW(mem, L"OpenDVS", -1, &titleRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    DrawTextW(mem, L"NetAudioVS", -1, &titleRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     SIZE titleSz{};
-    GetTextExtentPoint32W(mem, L"OpenDVS", 7, &titleSz);
+    GetTextExtentPoint32W(mem, L"NetAudioVS", 7, &titleSz);
     const std::wstring verStr = L"v" + widen(dvs::kVersionString);
     SelectObject(mem, fMono);
     SetTextColor(mem, kColMuted);
@@ -1651,7 +1651,7 @@ void paint_matrix(HWND hwnd) {
         RECT emptyRc{gridX0 + 24, gridY0 + 24, w - 24, std::max(gridY0 + 24, gridY1 - 12)};
         DrawTextW(mem,
                   isRunning
-                      ? L"Listening for AES67 transmitters via SAP (239.255.255.255:9875)... Start OpenDVS on another Mac/PC or enable AES67 on Dante."
+                      ? L"Listening for AES67 transmitters via SAP (239.255.255.255:9875)... Start NetAudioVS on another Mac/PC or enable AES67 on Dante."
                       : L"Press Start to discover AES67 transmitters on the LAN, then click TX \u00D7 RX intersections to patch.",
                   -1, &emptyRc, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
     }
@@ -2066,7 +2066,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         startBtn = add(WC_BUTTON, L"Start", BS_OWNERDRAW, START, fBold);
         stopBtn = add(WC_BUTTON, L"Stop", BS_OWNERDRAW, STOP, fBold);
 
-        matrixWin = CreateWindowExW(0, L"OpenDVSRoutingMatrix", L"",
+        matrixWin = CreateWindowExW(0, L"NetAudioVSRoutingMatrix", L"",
                                     WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_HSCROLL | WS_VSCROLL | WS_BORDER,
                                     0, 0, 100, 100, hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
 
@@ -2304,7 +2304,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     mwc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     mwc.hIcon = bigIcon ? bigIcon : LoadIconW(nullptr, IDI_APPLICATION);
     mwc.hbrBackground = nullptr;
-    mwc.lpszClassName = L"OpenDVSRoutingMatrix";
+    mwc.lpszClassName = L"NetAudioVSRoutingMatrix";
     RegisterClassW(&mwc);
 
     WNDCLASSW wc{};
@@ -2313,7 +2313,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon = bigIcon ? bigIcon : LoadIconW(nullptr, IDI_APPLICATION);
     wc.hbrBackground = nullptr;
-    wc.lpszClassName = L"OpenDVSControlPanel";
+    wc.lpszClassName = L"NetAudioVSControlPanel";
     if (!RegisterClassW(&wc)) return 1;
 
     int w = (savedCfg.win_w >= 1040) ? savedCfg.win_w : 1240;
@@ -2334,7 +2334,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
     }
 
-    const std::wstring winTitle = L"OpenDVS v" + widen(dvs::kVersionString) + L" - AES67 Control Panel";
+    const std::wstring winTitle = L"NetAudioVS v" + widen(dvs::kVersionString) + L" - AES67 Control Panel";
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, winTitle.c_str(),
                                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                                 x, y, w, h, nullptr, nullptr, instance, nullptr);

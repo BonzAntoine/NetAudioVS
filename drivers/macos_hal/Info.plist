@@ -5,23 +5,23 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>English</string>
     <key>CFBundleExecutable</key>
-    <string>OpenDVS</string>
+    <string>NetAudioVS</string>
     <key>CFBundleIdentifier</key>
-    <string>org.opendvs.driver</string>
+    <string>org.netaudiovs.driver</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>OpenDVS</string>
+    <string>NetAudioVS</string>
     <key>CFBundlePackageType</key>
     <string>BNDL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.3.12</string>
+    <string>0.4.0</string>
     <key>CFBundleVersion</key>
-    <string>0.3.12</string>
+    <string>0.4.0</string>
     <key>CFPlugInFactories</key>
     <dict>
         <key>2E4A87C1-6F2D-4E3A-9B28-7D6C11A30001</key>
-        <string>OpenDVS_Create</string>
+        <string>NetAudioVS_Create</string>
     </dict>
     <key>CFPlugInTypes</key>
     <dict>

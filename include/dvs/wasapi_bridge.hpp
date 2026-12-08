@@ -32,7 +32,7 @@ struct WasapiConfig {
 };
 
 // Direct Windows WASAPI audio endpoint bridge (Shared Mode + Loopback).
-// Allows OpenDVS to exchange audio with any Windows sound device or desktop audio
+// Allows NetAudioVS to exchange audio with any Windows sound device or desktop audio
 // even without installing a kernel WDM driver. On non-Windows platforms this is a no-op.
 class WasapiBridge {
 public:
@@ -49,8 +49,8 @@ public:
     bool is_active() const;
     bool has_input() const;
     bool has_output() const;
-    bool in_is_opendvs() const;
-    bool out_is_opendvs() const;
+    bool in_is_netaudiovs() const;
+    bool out_is_netaudiovs() const;
     bool feedback_prevented() const;
     bool self_input_prevented() const;
     std::string resolved_in_id() const;

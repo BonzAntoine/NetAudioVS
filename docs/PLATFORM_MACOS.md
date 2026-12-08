@@ -18,27 +18,27 @@ Inspecting the `/System/Library/Sandbox/Profiles/com.apple.audio.coreaudiod.sb` 
 - **Allowed:** `(allow ipc-posix-shm)` — POSIX Shared Memory communication via `shm_open()` + `mmap()`.
 - **Restricted:** Arbitrary file reads/writes in `/tmp` or user home directories are blocked by the sandbox.
 
-**Implementation Implications in `OpenDVSPlugIn.cpp` & `ShmBridge`:**
+**Implementation Implications in `NetAudioVSPlugIn.cpp` & `ShmBridge`:**
 1. **Use `shm_open`**, not regular files in `/tmp`.
-2. **Maximum `shm_open` name length on macOS is 31 characters** (including the leading `/`). Use a short name such as `"/OpenDVSShmV1"`.
-3. **Cross-user permissions:** `coreaudiod` runs as user `_coreaudiod`, whereas the OpenDVS daemon/CLI runs as the logged-in user. When creating the SHM object, call `fchmod(fd, 0666)` so both processes can `mmap` read/write without `EACCES`.
+2. **Maximum `shm_open` name length on macOS is 31 characters** (including the leading `/`). Use a short name such as `"/NetAudioVSShmV1"`.
+3. **Cross-user permissions:** `coreaudiod` runs as user `_coreaudiod`, whereas the NetAudioVS daemon/CLI runs as the logged-in user. When creating the SHM object, call `fchmod(fd, 0666)` so both processes can `mmap` read/write without `EACCES`.
 
 ---
 
-## 3. `OpenDVS.driver` Bundle Structure
+## 3. `NetAudioVS.driver` Bundle Structure
 
-CMake target `OpenDVSDriver` produces a macOS bundle:
+CMake target `NetAudioVSDriver` produces a macOS bundle:
 
 ```text
-OpenDVS.driver/
+NetAudioVS.driver/
 └── Contents/
     ├── Info.plist        # CFBundlePackageType = BNDL, AudioServerPlugIn factory UUID
     └── MacOS/
-        └── OpenDVS       # Mach-O dynamic/bundle binary
+        └── NetAudioVS       # Mach-O dynamic/bundle binary
 ```
 
 ### Key Properties in `AudioServerPlugIn`
-- **Factory Function:** `OpenDVS_Create` registered in `Info.plist` under `CFPlugInFactories` with interface type `443ABAB8-E7B3-491A-B985-BEB9187030DB` (`kAudioServerPlugInTypeUUID`).
+- **Factory Function:** `NetAudioVS_Create` registered in `Info.plist` under `CFPlugInFactories` with interface type `443ABAB8-E7B3-491A-B985-BEB9187030DB` (`kAudioServerPlugInTypeUUID`).
 - **Channels & Sample Rate:**
   - Default `48000.0 Hz` (supports `44100`, `48000`, `88200`, `96000` Hz per the device rate table).
   - Internal CoreAudio stream format: `kAudioFormatLinearPCM` `Float32` interleaved (or non-interleaved), as exposed to DAWs.
@@ -62,7 +62,7 @@ cmake --build build -j
 
 ### Installing the HAL Driver (requires `sudo`)
 ```bash
-sudo cp -R build/OpenDVS.driver /Library/Audio/Plug-Ins/HAL/
+sudo cp -R build/NetAudioVS.driver /Library/Audio/Plug-Ins/HAL/
 sudo killall coreaudiod
 ```
 
@@ -71,13 +71,13 @@ sudo killall coreaudiod
    ```bash
    system_profiler SPAudioDataType
    ```
-   or open **Audio MIDI Setup** (`/Applications/Utilities/Audio MIDI Setup.app`) and verify that **OpenDVS** appears with the configured input & output channels.
+   or open **Audio MIDI Setup** (`/Applications/Utilities/Audio MIDI Setup.app`) and verify that **NetAudioVS** appears with the configured input & output channels.
 2. Monitor `coreaudiod` logs if the driver fails to load:
    ```bash
    log stream --predicate 'process == "coreaudiod"' --level debug
    ```
 3. To uninstall the driver:
    ```bash
-   sudo rm -rf /Library/Audio/Plug-Ins/HAL/OpenDVS.driver
+   sudo rm -rf /Library/Audio/Plug-Ins/HAL/NetAudioVS.driver
    sudo killall coreaudiod
    ```

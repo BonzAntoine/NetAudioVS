@@ -1,6 +1,6 @@
-# OpenDVS System Architecture
+# NetAudioVS System Architecture
 
-This document describes the cross-platform architecture (**macOS ≥ 12** and **Windows 10**) for OpenDVS so that the AES67 networking engine is written once in **C++17** while the audio driver layer follows each operating system's native audio API.
+This document describes the cross-platform architecture (**macOS ≥ 12** and **Windows 10**) for NetAudioVS so that the AES67 networking engine is written once in **C++17** while the audio driver layer follows each operating system's native audio API.
 
 ---
 
@@ -17,15 +17,15 @@ This document describes the cross-platform architecture (**macOS ≥ 12** and **
          v                                                       v
 +---------------------------------+          +---------------------------------+
 | CoreAudio HAL AudioServerPlugIn |          | ASIO DLL        | WDM WaveRT    |
-| (OpenDVS.driver - User-Space)   |          | (User-Space)    | (.sys Kernel) |
+| (NetAudioVS.driver - User-Space)   |          | (User-Space)    | (.sys Kernel) |
 +----------------+----------------+          +--------+--------+-------+-------+
                  |                                    |                |
-                 | POSIX shm_open ("/OpenDVSShmV1")   | Win32 FileMapping / IOCTL
+                 | POSIX shm_open ("/NetAudioVSShmV1")   | Win32 FileMapping / IOCTL
                  +------------------+-----------------+----------------+
                                     |
                                     v
 +-------------------------------------------------------------------------+
-|                  OpenDVS Daemon / Core AES67 Engine (C++17)             |
+|                  NetAudioVS Daemon / Core AES67 Engine (C++17)             |
 |  - ShmBridge (lock-free SPSC ring buffer TX & RX, max 64x64 ch)         |
 |  - PtpClock (IEEE 1588-2008 Domain 0 Follower + PI Servo)               |
 |  - SapSdpManager (239.255.255.255:9875 announce & discovery)            |
@@ -70,7 +70,7 @@ This document describes the cross-platform architecture (**macOS ≥ 12** and **
 
 Designed to comply with the macOS `coreaudiod` sandbox and Windows user/kernel bridges:
 
-- **POSIX Object Name (macOS):** `"/OpenDVSShmV1"` (13 characters, safely under the `PSHMNAMLEN` = 31 character limit on macOS; permissions `fchmod(fd, 0666)` so both `_coreaudiod` and standard users can read/write).
+- **POSIX Object Name (macOS):** `"/NetAudioVSShmV1"` (13 characters, safely under the `PSHMNAMLEN` = 31 character limit on macOS; permissions `fchmod(fd, 0666)` so both `_coreaudiod` and standard users can read/write).
 - **Memory Layout:**
   1. **Header (`ShmHeader`):** Magic number, SHM protocol version, `sample_rate`, `tx_channels`, `rx_channels`, `latency_ms`, atomic daemon & driver heartbeats, and underrun/overrun counters.
   2. **TX Ring Buffer (Driver → Engine → Network):** Holds audio played by the DAW into the virtual soundcard output. `write_frame` and `read_frame` indices use `std::atomic<uint64_t>` with `acquire/release` memory ordering.
@@ -82,7 +82,7 @@ Designed to comply with the macOS `coreaudiod` sandbox and Windows user/kernel b
 ## 5. Audio Data Flow
 
 ### TX Path (DAW / Application → Midas M32 Live)
-1. The DAW writes audio frames to the virtual **OpenDVS** device (CoreAudio / ASIO / WDM).
+1. The DAW writes audio frames to the virtual **NetAudioVS** device (CoreAudio / ASIO / WDM).
 2. The driver copies frames into the **TX Ring Buffer** in `ShmBridge`.
 3. The TX thread in `Aes67Engine` wakes every **1 ms** (48 samples @ 48 kHz) following the `PtpClock` schedule.
 4. For each active `TxFlowConfig` (max 8 channels per flow), the engine extracts the channel slice, packs an **L24** RTP packet with `rtp_timestamp = PtpClock::ptp_ns_to_rtp_timestamp(...)`, and sends it to multicast `239.69.10.x:5004` with DSCP `EF (46)`.
@@ -90,7 +90,7 @@ Designed to comply with the macOS `coreaudiod` sandbox and Windows user/kernel b
 
 ### RX Path (Midas M32 Live → DAW / Application)
 1. DN32-DANTE (in AES67 mode) transmits a multicast flow to `239.69.x.x:5004` and announces it via SAP/SDP.
-2. `SapSdpManager` discovers the flow; the user maps flow channels → local OpenDVS channels via CLI/UI (`RxRouteConfig`).
+2. `SapSdpManager` discovers the flow; the user maps flow channels → local NetAudioVS channels via CLI/UI (`RxRouteConfig`).
 3. The RX thread in `Aes67Engine` joins the target multicast group, receives UDP packets, unpacks **L24 → float32**, and pushes samples into a per-route `JitterBuffer` (target 4 / 6 / 10 ms).
 4. The engine copies `JitterBuffer` output according to the channel map into the **RX Ring Buffer** in `ShmBridge`.
 5. The driver reads from the RX Ring Buffer whenever the DAW callback requests audio input.

@@ -18,7 +18,7 @@ public:
     static constexpr uint32_t kRingCapacityMs = 200;
 
     // Portable object name (macOS/Linux: POSIX shm name; Windows: Local\ or Global\ mapping).
-    static std::string object_name(const std::string& base = "OpenDVSShmV1", bool global = false);
+    static std::string object_name(const std::string& base = "NetAudioVSShmV1", bool global = false);
 
     ShmBridge() = default;
     ~ShmBridge();

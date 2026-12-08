@@ -1,6 +1,6 @@
 #pragma once
 
-// Shared kernel/user-mode IOCTL contract for the OpenDVS WDM WaveRT driver.
+// Shared kernel/user-mode IOCTL contract for the NetAudioVS WDM WaveRT driver.
 // Uses integer Q31 PCM samples across the boundary so the kernel driver never
 // touches floating-point / SSE registers.
 
@@ -16,25 +16,25 @@
   #include <cstdint>
 #endif
 
-#define OPENDVS_WDM_DEVICE_NAME   L"\\Device\\OpenDVSWaveRT"
-#define OPENDVS_WDM_SYMLINK_NAME  L"\\DosDevices\\OpenDVSWaveRT"
-#define OPENDVS_WDM_USER_PATH     "\\\\.\\OpenDVSWaveRT"
+#define NETAUDIOVS_WDM_DEVICE_NAME   L"\\Device\\NetAudioVSWaveRT"
+#define NETAUDIOVS_WDM_SYMLINK_NAME  L"\\DosDevices\\NetAudioVSWaveRT"
+#define NETAUDIOVS_WDM_USER_PATH     "\\\\.\\NetAudioVSWaveRT"
 
-#define OPENDVS_WDM_IOCTL_VERSION 1U
-#define OPENDVS_WDM_MAX_CHANNELS  16U
-#define OPENDVS_WDM_MAX_FRAMES    512U
+#define NETAUDIOVS_WDM_IOCTL_VERSION 1U
+#define NETAUDIOVS_WDM_MAX_CHANNELS  16U
+#define NETAUDIOVS_WDM_MAX_FRAMES    512U
 
-#define FILE_DEVICE_OPENDVS 0x8000U
+#define FILE_DEVICE_NETAUDIOVS 0x8000U
 
-#define IOCTL_OPENDVS_GET_STATUS \
-    CTL_CODE(FILE_DEVICE_OPENDVS, 0x800, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define IOCTL_NETAUDIOVS_GET_STATUS \
+    CTL_CODE(FILE_DEVICE_NETAUDIOVS, 0x800, METHOD_BUFFERED, FILE_ANY_ACCESS)
 
-#define IOCTL_OPENDVS_EXCHANGE_AUDIO \
-    CTL_CODE(FILE_DEVICE_OPENDVS, 0x801, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define IOCTL_NETAUDIOVS_EXCHANGE_AUDIO \
+    CTL_CODE(FILE_DEVICE_NETAUDIOVS, 0x801, METHOD_BUFFERED, FILE_ANY_ACCESS)
 
 #pragma pack(push, 8)
 
-typedef struct _OpenDvsWdmStatus {
+typedef struct _NetAudioVSWdmStatus {
     unsigned int version;
     unsigned int sample_rate;
     unsigned short tx_channels;
@@ -45,22 +45,22 @@ typedef struct _OpenDvsWdmStatus {
     unsigned int rx_frames_free;
     unsigned long long tx_overruns;
     unsigned long long rx_underruns;
-} OpenDvsWdmStatus;
+} NetAudioVSWdmStatus;
 
-typedef struct _OpenDvsWdmExchangeRequest {
+typedef struct _NetAudioVSWdmExchangeRequest {
     unsigned int version;
     unsigned int rx_frames;      // Frames from AES67 RX -> WDM Capture
     unsigned short rx_channels;  // Channels per frame in rx_samples
     unsigned short max_tx_frames;// Max frames daemon wants from WDM Render
     // Followed immediately by `rx_frames * rx_channels` int32_t Q31 samples.
-} OpenDvsWdmExchangeRequest;
+} NetAudioVSWdmExchangeRequest;
 
-typedef struct _OpenDvsWdmExchangeReply {
-    OpenDvsWdmStatus status;
+typedef struct _NetAudioVSWdmExchangeReply {
+    NetAudioVSWdmStatus status;
     unsigned int tx_frames;      // Frames returned from WDM Render -> AES67 TX
     unsigned short tx_channels;  // Channels per frame in tx_samples
     unsigned short reserved;
     // Followed immediately by `tx_frames * tx_channels` int32_t Q31 samples.
-} OpenDvsWdmExchangeReply;
+} NetAudioVSWdmExchangeReply;
 
 #pragma pack(pop)
