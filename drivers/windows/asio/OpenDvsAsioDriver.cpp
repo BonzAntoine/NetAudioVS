@@ -111,6 +111,7 @@ private:
 
     dvs::ShmBridge shm_;
     bool shm_connected_ = false;
+    uint64_t shm_session_id_ = 0;
 
     long input_channels_ = kDefaultChannels;
     long output_channels_ = kDefaultChannels;
@@ -170,12 +171,14 @@ private:
 // ------------------------------------------------------------------ Driver --
 
 void OpenDvsAsioDriver::connect_shm(bool refresh) {
-    if (shm_connected_ && !refresh) return;
+    if (shm_connected_ && !refresh && shm_.session_id() == shm_session_id_) return;
     if (!shm_.attach()) {
         shm_connected_ = false;
+        shm_session_id_ = 0;
         return;
     }
     shm_connected_ = true;
+    shm_session_id_ = shm_.session_id();
     if (shm_.tx_channels() > 0) output_channels_ = shm_.tx_channels();
     if (shm_.rx_channels() > 0) input_channels_ = shm_.rx_channels();
 }
@@ -202,7 +205,7 @@ ASIOError OpenDvsAsioDriver::start() {
     if (!callbacks_) return ASE_NotPresent;
     if (started_) return ASE_OK;
     if (timer_thread_.joinable()) timer_thread_.join();
-    connect_shm(!shm_connected_);
+    connect_shm(!shm_connected_ || shm_.session_id() != shm_session_id_);
     sample_position_.store(0);
     toggle_.store(0);
     timer_stop_.store(false);
@@ -332,6 +335,7 @@ ASIOError OpenDvsAsioDriver::disposeBuffers() {
     callbacks_ = nullptr;
     shm_.detach();
     shm_connected_ = false;
+    shm_session_id_ = 0;
     input_buffers_.clear();
     output_buffers_.clear();
     interleaved_scratch_.clear();

@@ -742,6 +742,8 @@ DWORD WINAPI pipe_reader(void* arg) {
     return 0;
 }
 
+void sync_matrix_scrollbars();
+
 void stop_daemon() {
     if (childStdin) {
         const char quitCmd[] = "QUIT\n";
@@ -761,6 +763,11 @@ void stop_daemon() {
     liveTelem = L"Stopped";
     if (telemLbl) SetWindowTextW(telemLbl, liveTelem.c_str());
     set_running(false);
+    if (optFollow) {
+        load_routing();
+        rebuild_matrix_columns();
+        if (matrixWin) { sync_matrix_scrollbars(); InvalidateRect(matrixWin, nullptr, FALSE); }
+    }
     log_append(L"Daemon stopped.\r\n");
 }
 
@@ -2150,7 +2157,9 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (id == TX && code == CBN_SELCHANGE) {
             update_flow_label();
-            InvalidateRect(win, &meterCardRc, FALSE);
+            RECT cl{};
+            GetClientRect(win, &cl);
+            layout(cl.right - cl.left, cl.bottom - cl.top);
             if (matrixWin) { sync_matrix_scrollbars(); InvalidateRect(matrixWin, nullptr, FALSE); }
         } else if (id == REFRESH) {
             refresh();
@@ -2186,7 +2195,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             liveRxSigMask = stagedRxSig;
             liveLateTicks = stagedLateTicks;
         }
-        if (patchChanged) save_routing();
+        if (patchChanged && !optFollow) save_routing();
         rebuild_matrix_columns();
         if (matrixWin) {
             sync_matrix_scrollbars();
@@ -2237,11 +2246,16 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             liveTelem = L"Exited (code " + std::to_wstring(code) + L")";
             if (telemLbl) SetWindowTextW(telemLbl, liveTelem.c_str());
             set_running(false);
+            if (optFollow) {
+                load_routing();
+                rebuild_matrix_columns();
+                if (matrixWin) { sync_matrix_scrollbars(); InvalidateRect(matrixWin, nullptr, FALSE); }
+            }
         }
         return 0;
     case WM_CLOSE:
         save_config();
-        save_routing();
+        if (!optFollow) save_routing();
         stop_daemon();
         if (matrixWin && IsWindow(matrixWin)) DestroyWindow(matrixWin);
         DestroyWindow(hwnd);

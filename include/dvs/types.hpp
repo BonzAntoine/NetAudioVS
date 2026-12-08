@@ -7,7 +7,7 @@
 
 namespace dvs {
 
-inline constexpr const char* kVersionString = "0.3.10";
+inline constexpr const char* kVersionString = "0.3.11";
 
 // Basic DVS feature constants (AES67 compatible)
 inline constexpr uint32_t kMaxChannels = 64;

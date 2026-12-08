@@ -2,6 +2,17 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
+## [0.3.11] - 2026-12-08
+
+### Fixed
+- **Windows `64x64` Meter Panel Reflow (`apps/windows/main.cpp`):**
+  - Re-ran `layout()` on channel preset selection (`CBN_SELCHANGE`) so switching to/from `64x64` immediately resizes the **LEVEL METERS** column (`250 px <-> 300 px`) without requiring a manual window resize.
+- **Manual Routing Preset Preservation (`apps/windows/main.cpp`, `apps/macos/main.swift`):**
+  - Stopped overwriting saved manual routing presets (`routing.txt` / `UserDefaults`) while **Auto-follow** is enabled, and restored the saved manual preset when stopping an `Auto-follow` session.
+- **Windows ASIO Shared-Memory Session Tracking (`drivers/windows/asio/OpenDvsAsioDriver.cpp`):**
+  - Tracked `shm_.session_id()` inside `OpenDvsAsioDriver` so `connect_shm()` / `start()` detects restarted daemon sessions cleanly.
+  - Bumped version metadata to `0.3.11`.
+
 ## [0.3.10] - 2026-12-08
 
 ### Fixed

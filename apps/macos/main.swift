@@ -252,7 +252,7 @@ final class Daemon: ObservableObject {
     let binary: String
     static let appVersion: String =
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.10"
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.11"
 
     init() {
         binary = Daemon.locateBinary()
@@ -528,7 +528,7 @@ final class Daemon: ObservableObject {
             }
         } else if line == "@PATCH_END" {
             rxPatches = stagingPatches
-            savePatches()
+            if !rxFollow { savePatches() }
         } else if line.hasPrefix("@SIG\t") {
             let f = line.components(separatedBy: "\t")
             if f.count >= 4 {
@@ -559,6 +559,11 @@ final class Daemon: ObservableObject {
         meters.reset()
         routes.removeAll()
         skipNotes.removeAll()
+        if rxFollow,
+           let data = defaults.data(forKey: Key.rxPatches),
+           let decoded = try? JSONDecoder().decode([MatrixPatch].self, from: data) {
+            rxPatches = decoded
+        }
         status = "Stopped"
     }
 }
