@@ -103,9 +103,9 @@ Dante-Controller-style crosspoint routing matrix:
    - Displays the number of 8-channel TX flows (`tx / 8`, e.g. `16x16` -> `2 x 8 ch`, `64x64` -> `8 x 8 ch`).
    - **`Auto-follow discovered AES67 RX flows`:** Synced with the Routing Matrix toolbar toggle.
 6. **CLOCK & STATUS**
-   - **PTPv2 Badge:** **`LOCKED`** (green, locked to external Grandmaster), **`LEADER`** (blue, acting as Grandmaster), or **`FREE`** (orange, unsynced).
+   - **PTPv2 Badge & Clock ID:** **`LOCKED`** (green, locked to an external Grandmaster), **`LEADER`** (blue, acting as Grandmaster), or **`FREE`** (orange, unsynced), followed by the active Grandmaster's EUI-64 Clock ID (e.g. `50-3E-AA-FF-FE-E8-67-75`).
    - **`PTP Leader fallback`:** Enable **only** when there is no external Dante/PTP Grandmaster on the network (e.g., computer-to-computer testing). Leave OFF when connected to a Dante mixer (even if left ON, NetAudioVS automatically steps down when an external Grandmaster is present).
-   - **Live Status Line:** Displays `tx=... pkt  rx=... pkt  lost=...  shm_under=...  tx_clip=...  rx_clip=...  ptp=... off=...ns`.
+   - **Live Status Line:** Displays `tx=... pkt  rx=... pkt  lost=...  shm_under=...  tx_clip=...  rx_clip=...  ptp=... off=...ns`. See [Section 7](#7-diagnostics--troubleshooting) for what each field means.
 
 ### C. Right Pane — `LEVEL METERS`
 Real-time per-channel peak meters (`-60..0 dBFS`: green -> yellow -> red on clip) for every active channel (`1..N`):
@@ -180,6 +180,28 @@ netaudiovs run --iface 192.168.90.239 --tx 16 --rx 16 --latency 4 --rx-follow --
 ---
 
 ## 7. Diagnostics & Troubleshooting
+
+### Understanding the `CLOCK & STATUS` Telemetry
+
+Example status line:
+```text
+PTPv2 (IEEE 1588-2008)        LEADER · 50-3E-AA-FF-FE-E8-67-75
+tx=13095 pkt  rx=0 pkt  lost=0  shm_under=618960  tx_clip=0  rx_clip=0  ptp=LEADER off=0ns
+```
+
+| Field | Meaning | What is normal? |
+| :--- | :--- | :--- |
+| **`LOCKED` / `LEADER` / `FREE`** + Clock ID | Current **PTPv2 (IEEE 1588-2008)** clock role and the active Grandmaster's EUI-64 Clock ID. | **`LOCKED`** when synced to an external Dante/PTP Grandmaster, or **`LEADER`** when this machine is acting as the fallback Grandmaster (`0ns` offset). |
+| **`tx=<n> pkt`** | Total RTP audio packets **transmitted** onto the LAN. | Continuously increments while the engine is running. |
+| **`rx=<n> pkt`** | Total RTP audio packets **received** from subscribed LAN streams. | Increments when at least one RX channel is patched to an active transmitter (`0` when no remote stream is patched/received). |
+| **`lost=<n>`** | Number of expected RX RTP packets lost or dropped on the network. | Should stay `0` on a healthy wired Ethernet LAN. |
+| **`shm_under=<n>`** | Shared-memory **TX underrun frames** — audio frames where the local driver/bridge (ASIO/WDM/CoreAudio/WASAPI) had no audio buffered when a TX packet was sent (silence is transmitted instead). | **Normal to increase rapidly when idle** (e.g. `+48,000/sec` at 48 kHz when no DAW/app is playing audio). Only investigate if it keeps climbing *during active playback* (raise **Latency** or check DAW buffer settings). |
+| **`tx_clip=<n>`** | Number of TX audio samples reaching or exceeding `0 dBFS` before transmission. | Should be `0`. Values `> 0` indicate digital clipping at the input source. |
+| **`rx_clip=<n>`** | Number of RX audio samples reaching or exceeding `0 dBFS` upon receipt. | Should be `0`. Values `> 0` indicate the remote transmitter is clipping. |
+| **`ptp=...`** | Current PTPv2 engine state (`LEADER`, `LOCKED`, or `FREE`). | `LEADER` or `LOCKED`. |
+| **`off=<n>ns`** | Clock offset relative to the PTPv2 Grandmaster, in nanoseconds. | `0ns` when `LEADER`; typically within a few microseconds when `LOCKED` over wired Ethernet. |
+
+### Common Symptoms & Fixes
 
 Use the **LEVEL METERS (`TX` & `RX`)** and the **CLOCK & STATUS** telemetry line to isolate issues quickly:
 
