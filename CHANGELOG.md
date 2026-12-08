@@ -2,6 +2,13 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
+## [0.3.8] - 2026-12-08
+
+### Fixed
+- **Live Status Line Wrapping (`apps/windows/main.cpp`, `apps/macos/main.swift`):**
+  - Enabled 2-line wrapping and expanded the **CLOCK & STATUS** telemetry box height (`18 px -> 34 px` on Windows, `lineLimit(3)` on macOS) so long status lines (`tx=... rx=... lost=... shm_under=... tx_clip=... rx_clip=... ptp=... off=...`) are no longer clipped in the 440 px center column.
+  - Bumped version metadata to `0.3.8`.
+
 ## [0.3.7] - 2026-12-08
 
 ### Changed

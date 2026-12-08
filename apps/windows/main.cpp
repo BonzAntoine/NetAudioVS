@@ -1177,8 +1177,8 @@ void layout(int w, int h) {
     MoveWindow(GetDlgItem(win, 1116), centerX + pad, y + 9, 200, 20, TRUE);
     MoveWindow(ptpBadgeLbl, centerX + cardW - pad - 90, y + 9, 90, 20, TRUE);
     MoveWindow(ptpLeaderBtn, centerX + pad, y + 34, cardW - 2 * pad, 36, TRUE);
-    MoveWindow(telemLbl, centerX + pad, y + 74, cardW - 2 * pad, 18, TRUE);
-    cards.push_back({centerX, cy, cardW, 98});
+    MoveWindow(telemLbl, centerX + pad, y + 74, cardW - 2 * pad, 34, TRUE);
+    cards.push_back({centerX, cy, cardW, 114});
 
     // Right Pane: Level Meters
     MoveWindow(GetDlgItem(win, ID_LEVELS_HDR), rightX, topY, rightW, 18, TRUE);
@@ -2001,7 +2001,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         flowValLbl = add(L"STATIC", L"2 x 8 ch", SS_RIGHT, ID_FLOW_VAL, fMono);
         add(L"STATIC", L"PTPv2 (IEEE 1588-2008)", 0, 1116, fBody);
         ptpBadgeLbl = add(L"STATIC", L"FREE", SS_RIGHT, ID_PTP_BADGE, fMono);
-        telemLbl = add(L"STATIC", liveTelem.c_str(), SS_LEFTNOWORDWRAP, ID_TELEM, fMono);
+        telemLbl = add(L"STATIC", liveTelem.c_str(), 0, ID_TELEM, fMono);
 
         // Interactive controls
         nameEdit = add(WC_EDITW, savedCfg.device_name.c_str(), ES_AUTOHSCROLL | ES_RIGHT, NAME, fBody);

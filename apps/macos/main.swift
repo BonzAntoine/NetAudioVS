@@ -252,7 +252,7 @@ final class Daemon: ObservableObject {
     let binary: String
     static let appVersion: String =
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.7"
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.8"
 
     init() {
         binary = Daemon.locateBinary()
@@ -812,7 +812,8 @@ struct PanelView: View {
             Text(daemon.status)
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(.secondary)
-                .lineLimit(2)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

@@ -257,7 +257,7 @@ void run_installation(InstallOptions opts) {
     const std::wstring uninstKey = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OpenDVS";
     set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayName", L"OpenDVS Virtual Soundcard (ASIO + WDM + WASAPI)");
     set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"Publisher", L"OpenDVS");
-    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayVersion", L"0.3.7");
+    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayVersion", L"0.3.8");
     set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"InstallLocation", installDir);
     set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"UninstallString", L"\"" + installDir + L"\\uninstall.cmd\"");
     set_reg_dword(HKEY_LOCAL_MACHINE, uninstKey, L"NoModify", 1);
