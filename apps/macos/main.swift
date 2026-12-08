@@ -99,10 +99,10 @@ final class MeterModel: ObservableObject {
 }
 
 // Segmented peak meter: green below -18 dBFS, yellow to -6 dBFS, red above (solid red on clip).
-func drawMeterBar(_ ctx: GraphicsContext, _ rect: CGRect, _ code: UInt8) {
+func drawMeterBar(_ ctx: GraphicsContext, _ rect: CGRect, _ code: UInt8, vertical: Bool = true) {
     ctx.fill(Path(rect), with: .color(Color(white: 0.07)))
-    guard code > 0, rect.height > 0 else { return }
-    let len = rect.height
+    guard code > 0, rect.height > 0, rect.width > 0 else { return }
+    let len = vertical ? rect.height : rect.width
     let fill = max(1, len * CGFloat(code) / 255.0)
     let zones: [(CGFloat, CGFloat, Color)] = [
         (0, 0.698, .green), (0.698, 0.897, .yellow), (0.897, 1.0, .red)
@@ -111,54 +111,72 @@ func drawMeterBar(_ ctx: GraphicsContext, _ rect: CGRect, _ code: UInt8) {
         let lo = len * a
         let hi = min(len * b, fill)
         guard hi > lo else { continue }
-        let r = CGRect(x: rect.minX, y: rect.maxY - hi, width: rect.width, height: hi - lo)
+        let r = vertical
+            ? CGRect(x: rect.minX, y: rect.maxY - hi, width: rect.width, height: hi - lo)
+            : CGRect(x: rect.minX + lo, y: rect.minY, width: hi - lo, height: rect.height)
         ctx.fill(Path(r), with: .color(code >= 255 ? .red : color))
     }
 }
 
-struct MeterRow: View {
-    let title: String
-    let levels: [UInt8]
+struct LevelMetersPanel: View {
+    @ObservedObject var meters: MeterModel
     let count: Int
 
+    private let raised = Color(red: 0.18, green: 0.19, blue: 0.20)
+    private let accent = Color(red: 0.18, green: 0.55, blue: 0.82)
+
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Text(title)
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundColor(.secondary)
-                .frame(width: 22, height: 30, alignment: .leading)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: "chart.bar.fill").foregroundColor(accent)
+                Text("LEVEL METERS").font(.system(size: 11, weight: .bold)).tracking(1.1).foregroundColor(.secondary)
+            }
+            .padding(.top, 4)
+
             Canvas { ctx, size in
-                let n = max(levels.isEmpty ? count : levels.count, 1)
-                let cw = size.width / CGFloat(n)
-                let barH = size.height - 12
-                let step = cw >= 14 ? 1 : (cw >= 7 ? 4 : 8)
-                for c in 0..<n {
-                    let x = CGFloat(c) * cw
-                    let w = max(1, cw - (cw >= 4 ? 2 : 1))
-                    drawMeterBar(ctx, CGRect(x: x, y: 0, width: w, height: barH), c < levels.count ? levels[c] : 0)
-                    if c == 0 || (c + 1) % step == 0 {
-                        ctx.draw(Text("\(c + 1)").font(.system(size: 8, design: .monospaced)).foregroundColor(.secondary),
-                                 at: CGPoint(x: x + w / 2, y: barH + 6))
+                let n = max(count, 1)
+                let cols = n > 32 ? 2 : 1
+                let rowsPerCol = (n + cols - 1) / cols
+                let colGap: CGFloat = 10
+                let colW = (size.width - CGFloat(cols - 1) * colGap) / CGFloat(cols)
+                let headerH: CGFloat = 18
+                let rowH = min(max((size.height - headerH) / CGFloat(max(rowsPerCol, 1)), 9), 22)
+                let barH = min(max(rowH - 4, 5), 13)
+
+                for col in 0..<cols {
+                    let cx0 = CGFloat(col) * (colW + colGap)
+                    let numW: CGFloat = 20
+                    let barGap: CGFloat = 6
+                    let barW = max(16, (colW - numW - barGap) / 2)
+                    let txX = cx0 + numW
+                    let rxX = txX + barW + barGap
+
+                    ctx.draw(Text("CH").font(.system(size: 9, weight: .semibold, design: .monospaced)).foregroundColor(.secondary),
+                             at: CGPoint(x: cx0 + 8, y: headerH / 2))
+                    ctx.draw(Text("TX").font(.system(size: 9, weight: .semibold, design: .monospaced)).foregroundColor(.secondary),
+                             at: CGPoint(x: txX + barW / 2, y: headerH / 2))
+                    ctx.draw(Text("RX").font(.system(size: 9, weight: .semibold, design: .monospaced)).foregroundColor(.secondary),
+                             at: CGPoint(x: rxX + barW / 2, y: headerH / 2))
+
+                    for r in 0..<rowsPerCol {
+                        let ch = col * rowsPerCol + r
+                        if ch >= n { break }
+                        let ry = headerH + CGFloat(r) * rowH
+                        let by = ry + (rowH - barH) / 2
+                        ctx.draw(Text("\(ch + 1)").font(.system(size: 9, design: .monospaced)).foregroundColor(.secondary),
+                                 at: CGPoint(x: cx0 + 9, y: ry + rowH / 2))
+                        let txCode: UInt8 = ch < meters.tx.count ? meters.tx[ch] : 0
+                        let rxCode: UInt8 = ch < meters.rx.count ? meters.rx[ch] : 0
+                        drawMeterBar(ctx, CGRect(x: txX, y: by, width: barW, height: barH), txCode, vertical: false)
+                        drawMeterBar(ctx, CGRect(x: rxX, y: by, width: barW, height: barH), rxCode, vertical: false)
                     }
                 }
             }
-            .frame(height: 42)
+            .padding(10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(raised, in: RoundedRectangle(cornerRadius: 7))
         }
-    }
-}
-
-struct LevelMetersView: View {
-    @ObservedObject var meters: MeterModel
-    let txCount: Int
-    let rxCount: Int
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            MeterRow(title: "TX", levels: meters.tx, count: txCount)
-            MeterRow(title: "RX", levels: meters.rx, count: rxCount)
-        }
-        .padding(12)
-        .background(Color(red: 0.18, green: 0.19, blue: 0.20), in: RoundedRectangle(cornerRadius: 7))
+        .padding(14)
     }
 }
 
@@ -228,14 +246,13 @@ final class Daemon: ObservableObject {
 
     private var process: Process?
     private var inputPipe: Pipe?
-    private var matrixWindow: NSWindow?
     private var pendingOut = ""
     private var stagingStreams: [DiscoveredStream] = []
     private var stagingPatches: [MatrixPatch] = []
     let binary: String
     static let appVersion: String =
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.6"
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.7"
 
     init() {
         binary = Daemon.locateBinary()
@@ -455,27 +472,6 @@ final class Daemon: ObservableObject {
         discoveredStreams.contains { !$0.isLocal && $0.multicastIp == mcast && $0.rtpPort == port }
     }
 
-    func openRoutingMatrix() {
-        if let w = matrixWindow {
-            w.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            return
-        }
-        let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 880, height: 620),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        win.title = "OpenDVS - Routing Matrix (TX \u{00D7} RX)"
-        win.isReleasedWhenClosed = false
-        win.center()
-        win.setFrameAutosaveName("OpenDVSRoutingMatrix")
-        win.contentView = NSHostingView(rootView: RoutingMatrixView(daemon: self))
-        win.makeKeyAndOrderFront(nil)
-        matrixWindow = win
-    }
-
     private func consume(_ text: String) {
         pendingOut += text
         while let nl = pendingOut.firstIndex(of: "\n") {
@@ -587,8 +583,8 @@ struct OpenDVSApp: App {
     var body: some Scene {
         WindowGroup {
             PanelView(daemon: daemon)
-                .frame(minWidth: 640, minHeight: 590)
-                .background(WindowFrameAutosave(name: "OpenDVSControlPanel"))
+                .frame(minWidth: 1040, idealWidth: 1240, minHeight: 650, idealHeight: 720)
+                .background(WindowFrameAutosave(name: "OpenDVSControlPanelV37"))
                 .navigationTitle("OpenDVS v\(Daemon.appVersion) - AES67 Control Panel")
         }
     }
@@ -606,19 +602,28 @@ struct PanelView: View {
         return VStack(spacing: 0) {
             header
             Divider().overlay(Color.white.opacity(0.08))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    deviceSection
-                    networkSection
-                    audioSection
-                    toneSection
-                    flowsSection
-                    clockSection
-                    levelsSection
+            HStack(spacing: 0) {
+                RoutingMatrixView(daemon: daemon)
+                    .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+                Divider().overlay(Color.white.opacity(0.08))
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        deviceSection
+                        networkSection
+                        audioSection
+                        toneSection
+                        flowsSection
+                        clockSection
+                    }
+                    .padding(18)
                 }
-                .padding(22)
+                .frame(width: 440)
+                .background(canvas)
+                Divider().overlay(Color.white.opacity(0.08))
+                LevelMetersPanel(meters: daemon.meters, count: daemon.channelCount)
+                    .frame(width: daemon.channelCount > 32 ? 300 : 250)
+                    .background(canvas)
             }
-            .background(canvas)
             Divider().overlay(Color.white.opacity(0.08))
             footer
         }
@@ -643,11 +648,6 @@ struct PanelView: View {
                 .foregroundColor(.secondary)
                 .padding(.top, 3)
             Spacer()
-            Button { daemon.openRoutingMatrix() } label: {
-                Text(daemon.rxPatches.isEmpty ? "Routing Matrix" : "Routing Matrix (\(daemon.rxPatches.count))")
-                    .font(.system(size: 12, weight: .semibold))
-            }
-            .buttonStyle(.bordered)
             Circle().fill(daemon.running ? Color.green : Color.gray).frame(width: 9, height: 9)
             Text(daemon.running ? "RUNNING" : "STOPPED")
                 .font(.system(size: 11, weight: .bold, design: .monospaced))
@@ -814,13 +814,6 @@ struct PanelView: View {
                 .foregroundColor(.secondary)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var levelsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            label("LEVEL METERS  (TX = TO NETWORK \u{00B7} RX = FROM NETWORK)", icon: "chart.bar.fill")
-            LevelMetersView(meters: daemon.meters, txCount: daemon.txChannels, rxCount: daemon.rxChannels)
         }
     }
 

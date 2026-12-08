@@ -2,6 +2,16 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
+## [0.3.7] - 2026-12-08
+
+### Changed
+- **Unified Single-Window 3-Pane UI (`apps/windows/main.cpp`, `apps/macos/main.swift`):**
+  - Embedded the **Routing Matrix (`TX × RX`)** permanently on the **left** side of the main window (removing the separate popup window and header button).
+  - Kept the Control Panel cards (`DEVICE`, `NETWORK`, `AUDIO`, `TEST SIGNAL`, `FLOWS`, `CLOCK & STATUS`) in the **center** column.
+  - Moved **LEVEL METERS** to the **right** column as paired horizontal `TX` / `RX` dBFS bars per channel (`1..N`, auto-splitting into 2 columns at `64x64` so all channels remain visible without scrolling).
+  - Replaced the Windows multiline `logEdit` textbox (which stalled once its 64 KB buffer filled) with a single-line live status update inside **CLOCK & STATUS**, matching macOS.
+  - Bumped version metadata to `0.3.7`.
+
 ## [0.3.6] - 2026-12-08
 
 ### Changed

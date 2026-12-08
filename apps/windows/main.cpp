@@ -18,12 +18,12 @@
 namespace {
 
 constexpr int IFACE = 1001, TX = 1002, RX = 1003, LAT = 1004, TONE = 1005, FOLLOW = 1006;
-constexpr int START = 1007, STOP = 1008, REFRESH = 1009, LOG = 1010, WASAPI_IN = 1011, WASAPI_OUT = 1012;
-constexpr int NAME = 1013, TONE_CH = 1014, PTP_LEADER = 1015, MATRIX_BTN = 1016;
+constexpr int START = 1007, STOP = 1008, REFRESH = 1009, WASAPI_IN = 1011, WASAPI_OUT = 1012;
+constexpr int NAME = 1013, TONE_CH = 1014, PTP_LEADER = 1015;
 constexpr int MTX_1TO1 = 2001, MTX_CLEAR = 2002, MTX_FOLLOW = 2003;
 constexpr int ID_FLOW_VAL = 1120, ID_PTP_BADGE = 1121, ID_TELEM = 1122, ID_HDR_STATUS = 1123;
 constexpr UINT WM_LOG = WM_APP + 1, WM_EXIT = WM_APP + 2, WM_MATRIX_SYNC = WM_APP + 3, WM_METER = WM_APP + 4;
-constexpr int ID_LEVELS_HDR = 1117;
+constexpr int ID_LEVELS_HDR = 1117, ID_MTX_HDR = 1118;
 
 // macOS-matched dark palette
 constexpr COLORREF kColCanvas = RGB(26, 28, 31);   // #1A1C1F
@@ -45,7 +45,9 @@ constexpr int kHeaderH = 52;
 constexpr int kFooterH = 54;
 
 struct CardRect {
+    int x = 0;
     int y = 0;
+    int w = 0;
     int h = 0;
 };
 
@@ -53,8 +55,8 @@ HWND win = nullptr, matrixWin = nullptr;
 HWND ifaceBox = nullptr, refreshBtn = nullptr, nameEdit = nullptr, chModeBox = nullptr;
 constexpr int kChPresets[] = {2, 4, 8, 16, 32, 64};
 HWND latBox = nullptr, toneBtn = nullptr, toneChEdit = nullptr, followBtn = nullptr, ptpLeaderBtn = nullptr;
-HWND wasapiInBox = nullptr, wasapiOutBox = nullptr, startBtn = nullptr, stopBtn = nullptr, logEdit = nullptr;
-HWND matrixBtn = nullptr, mtx1to1Btn = nullptr, mtxClearBtn = nullptr, mtxFollowBtn = nullptr;
+HWND wasapiInBox = nullptr, wasapiOutBox = nullptr, startBtn = nullptr, stopBtn = nullptr;
+HWND mtx1to1Btn = nullptr, mtxClearBtn = nullptr, mtxFollowBtn = nullptr;
 HWND flowValLbl = nullptr, ptpBadgeLbl = nullptr, telemLbl = nullptr;
 
 HFONT fTitle = nullptr, fSection = nullptr, fBody = nullptr, fCaption = nullptr, fMono = nullptr, fBold = nullptr;
@@ -508,31 +510,24 @@ void update_flow_label() {
 }
 
 void log_append(const std::wstring& s) {
-    int n = GetWindowTextLengthW(logEdit);
-    SendMessageW(logEdit, EM_SETSEL, n, n);
-    SendMessageW(logEdit, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(s.c_str()));
-    SendMessageW(logEdit, EM_SCROLLCARET, 0, 0);
+    std::wstring trimmed = s;
+    while (!trimmed.empty() && (trimmed.back() == L'\r' || trimmed.back() == L'\n')) trimmed.pop_back();
+    if (trimmed.empty()) return;
 
-    // Mirror macOS Clock & Status live telemetry
-    if (s.find(L"tx=") != std::wstring::npos || s.find(L"ptp=") != std::wstring::npos) {
-        std::wstring trimmed = s;
-        while (!trimmed.empty() && (trimmed.back() == L'\r' || trimmed.back() == L'\n')) trimmed.pop_back();
-        if (!trimmed.empty()) {
-            liveTelem = trimmed;
-            if (telemLbl) SetWindowTextW(telemLbl, liveTelem.c_str());
-        }
-        auto p = s.find(L"ptp=");
-        if (p != std::wstring::npos) {
-            auto rest = s.substr(p + 4);
-            auto sp = rest.find_first_of(L" \r\n");
-            std::wstring st = rest.substr(0, sp);
-            for (auto& ch : st) ch = static_cast<wchar_t>(towupper(ch));
-            if (!st.empty() && st != ptpState) {
-                ptpState = st;
-                if (ptpBadgeLbl) {
-                    SetWindowTextW(ptpBadgeLbl, ptpState.c_str());
-                    InvalidateRect(ptpBadgeLbl, nullptr, TRUE);
-                }
+    liveTelem = trimmed;
+    if (telemLbl) SetWindowTextW(telemLbl, liveTelem.c_str());
+
+    auto p = trimmed.find(L"ptp=");
+    if (p != std::wstring::npos) {
+        auto rest = trimmed.substr(p + 4);
+        auto sp = rest.find_first_of(L" \r\n");
+        std::wstring st = rest.substr(0, sp);
+        for (auto& ch : st) ch = static_cast<wchar_t>(towupper(ch));
+        if (!st.empty() && st != ptpState) {
+            ptpState = st;
+            if (ptpBadgeLbl) {
+                SetWindowTextW(ptpBadgeLbl, ptpState.c_str());
+                InvalidateRect(ptpBadgeLbl, nullptr, TRUE);
             }
         }
     }
@@ -563,7 +558,6 @@ void set_running(bool on) {
     InvalidateRect(toneBtn, nullptr, TRUE);
     InvalidateRect(followBtn, nullptr, TRUE);
     InvalidateRect(ptpLeaderBtn, nullptr, TRUE);
-    if (matrixBtn) InvalidateRect(matrixBtn, nullptr, TRUE);
     if (matrixWin) InvalidateRect(matrixWin, nullptr, FALSE);
 }
 
@@ -1089,104 +1083,114 @@ void draw_button(const DRAWITEMSTRUCT* dis, COLORREF parentBg, COLORREF fill, CO
 }
 
 void layout(int w, int h) {
-    const int m = 20;
+    const int gap = 16;
     const int pad = 12;
-    const int cardW = std::max(300, w - 2 * m);
+    const int chN = selected_channel_count();
+    const int rightW = (chN > 32) ? 300 : 250;
+    const int centerW = 440;
+    const int topY = kHeaderH + 14;
+    const int botY = h - kFooterH - 12;
+    const int bodyH = std::max(300, botY - topY);
+
+    const int rightX = std::max(400, w - gap - rightW);
+    const int centerX = std::max(320, rightX - gap - centerW);
+    const int leftX = gap;
+    const int leftW = std::max(280, centerX - gap - leftX);
+    const int cardW = centerW;
     cards.clear();
     inputBoxes.clear();
 
-    int y = kHeaderH + 14;
+    // Left Pane: Embedded Routing Matrix (TX x RX)
+    MoveWindow(GetDlgItem(win, ID_MTX_HDR), leftX, topY, leftW, 18, TRUE);
+    if (matrixWin) {
+        MoveWindow(matrixWin, leftX, topY + 22, leftW, std::max(200, bodyH - 22), TRUE);
+    }
+
+    // Center Pane: Control Panel Cards (x = centerX, w = cardW)
+    int y = topY;
 
     // 1. DEVICE
-    MoveWindow(GetDlgItem(win, 1100), m, y, cardW, 18, TRUE);
+    MoveWindow(GetDlgItem(win, 1100), centerX, y, cardW, 18, TRUE);
     y += 22;
     int cy = y;
-    MoveWindow(GetDlgItem(win, 1101), m + pad, y + 12, 120, 22, TRUE);
-    RECT nameBox{m + cardW - pad - 246, y + 8, m + cardW - pad, y + 36};
+    MoveWindow(GetDlgItem(win, 1101), centerX + pad, y + 12, 120, 22, TRUE);
+    RECT nameBox{centerX + cardW - pad - 246, y + 8, centerX + cardW - pad, y + 36};
     MoveWindow(nameEdit, nameBox.left + 8, nameBox.top + 5, 230, 18, TRUE);
     inputBoxes.push_back({nameBox, kColInput});
-    cards.push_back({cy, 44});
+    cards.push_back({centerX, cy, cardW, 44});
     y += 44 + 12;
 
     // 2. NETWORK
-    MoveWindow(GetDlgItem(win, 1102), m, y, cardW, 18, TRUE);
+    MoveWindow(GetDlgItem(win, 1102), centerX, y, cardW, 18, TRUE);
     y += 22;
     cy = y;
-    MoveWindow(ifaceBox, m + pad, y + 8, cardW - 2 * pad - 88, 220, TRUE);
-    MoveWindow(refreshBtn, m + cardW - pad - 80, y + 8, 80, 28, TRUE);
-    cards.push_back({cy, 44});
+    MoveWindow(ifaceBox, centerX + pad, y + 8, cardW - 2 * pad - 88, 220, TRUE);
+    MoveWindow(refreshBtn, centerX + cardW - pad - 80, y + 8, 80, 28, TRUE);
+    cards.push_back({centerX, cy, cardW, 44});
     y += 44 + 12;
 
     // 3. AUDIO & WASAPI
-    MoveWindow(GetDlgItem(win, 1103), m, y, cardW, 18, TRUE);
+    MoveWindow(GetDlgItem(win, 1103), centerX, y, cardW, 18, TRUE);
     y += 22;
     cy = y;
     int halfW = (cardW - 2 * pad - 12) / 2;
-    MoveWindow(GetDlgItem(win, 1104), m + pad, y + 8, halfW, 16, TRUE);
-    MoveWindow(GetDlgItem(win, 1106), m + pad + halfW + 12, y + 8, halfW, 16, TRUE);
-    MoveWindow(chModeBox, m + pad, y + 26, halfW, 200, TRUE);
-    MoveWindow(latBox, m + pad + halfW + 12, y + 26, halfW, 180, TRUE);
+    MoveWindow(GetDlgItem(win, 1104), centerX + pad, y + 8, halfW, 16, TRUE);
+    MoveWindow(GetDlgItem(win, 1106), centerX + pad + halfW + 12, y + 8, halfW, 16, TRUE);
+    MoveWindow(chModeBox, centerX + pad, y + 26, halfW, 200, TRUE);
+    MoveWindow(latBox, centerX + pad + halfW + 12, y + 26, halfW, 180, TRUE);
 
-    MoveWindow(GetDlgItem(win, 1107), m + pad, y + 66, 120, 22, TRUE);
-    MoveWindow(wasapiInBox, m + pad + 124, y + 62, cardW - 2 * pad - 124, 220, TRUE);
-    MoveWindow(GetDlgItem(win, 1108), m + pad, y + 100, 120, 22, TRUE);
-    MoveWindow(wasapiOutBox, m + pad + 124, y + 96, cardW - 2 * pad - 124, 220, TRUE);
-    MoveWindow(GetDlgItem(win, 1109), m + pad, y + 132, 130, 20, TRUE);
-    MoveWindow(GetDlgItem(win, 1110), m + cardW - pad - 120, y + 132, 120, 20, TRUE);
-    cards.push_back({cy, 160});
+    MoveWindow(GetDlgItem(win, 1107), centerX + pad, y + 66, 120, 22, TRUE);
+    MoveWindow(wasapiInBox, centerX + pad + 124, y + 62, cardW - 2 * pad - 124, 220, TRUE);
+    MoveWindow(GetDlgItem(win, 1108), centerX + pad, y + 100, 120, 22, TRUE);
+    MoveWindow(wasapiOutBox, centerX + pad + 124, y + 96, cardW - 2 * pad - 124, 220, TRUE);
+    MoveWindow(GetDlgItem(win, 1109), centerX + pad, y + 132, 130, 20, TRUE);
+    MoveWindow(GetDlgItem(win, 1110), centerX + cardW - pad - 120, y + 132, 120, 20, TRUE);
+    cards.push_back({centerX, cy, cardW, 160});
     y += 160 + 12;
 
     // 4. TEST SIGNAL
-    MoveWindow(GetDlgItem(win, 1111), m, y, cardW, 18, TRUE);
+    MoveWindow(GetDlgItem(win, 1111), centerX, y, cardW, 18, TRUE);
     y += 22;
     cy = y;
-    MoveWindow(toneBtn, m + pad, y + 7, cardW - 2 * pad - 96, 36, TRUE);
-    MoveWindow(GetDlgItem(win, 1112), m + cardW - pad - 88, y + 15, 24, 20, TRUE);
-    RECT toneBox{m + cardW - pad - 58, y + 11, m + cardW - pad, y + 39};
+    MoveWindow(toneBtn, centerX + pad, y + 7, cardW - 2 * pad - 96, 36, TRUE);
+    MoveWindow(GetDlgItem(win, 1112), centerX + cardW - pad - 88, y + 15, 24, 20, TRUE);
+    RECT toneBox{centerX + cardW - pad - 58, y + 11, centerX + cardW - pad, y + 39};
     MoveWindow(toneChEdit, toneBox.left + 6, toneBox.top + 5, 46, 18, TRUE);
     inputBoxes.push_back({toneBox, kColInput});
-    cards.push_back({cy, 50});
+    cards.push_back({centerX, cy, cardW, 50});
     y += 50 + 12;
 
     // 5. FLOWS
-    MoveWindow(GetDlgItem(win, 1113), m, y, cardW, 18, TRUE);
+    MoveWindow(GetDlgItem(win, 1113), centerX, y, cardW, 18, TRUE);
     y += 22;
     cy = y;
-    MoveWindow(GetDlgItem(win, 1114), m + pad, y + 9, 170, 20, TRUE);
-    MoveWindow(flowValLbl, m + cardW - pad - 110, y + 9, 110, 20, TRUE);
-    MoveWindow(followBtn, m + pad, y + 34, cardW - 2 * pad, 36, TRUE);
-    cards.push_back({cy, 76});
+    MoveWindow(GetDlgItem(win, 1114), centerX + pad, y + 9, 170, 20, TRUE);
+    MoveWindow(flowValLbl, centerX + cardW - pad - 110, y + 9, 110, 20, TRUE);
+    MoveWindow(followBtn, centerX + pad, y + 34, cardW - 2 * pad, 36, TRUE);
+    cards.push_back({centerX, cy, cardW, 76});
     y += 76 + 12;
 
-    // 6. CLOCK & STATUS
-    MoveWindow(GetDlgItem(win, 1115), m, y, cardW, 18, TRUE);
+    // 6. CLOCK & STATUS (single-row latest status, matching macOS)
+    MoveWindow(GetDlgItem(win, 1115), centerX, y, cardW, 18, TRUE);
     y += 22;
     cy = y;
-    MoveWindow(GetDlgItem(win, 1116), m + pad, y + 9, 200, 20, TRUE);
-    MoveWindow(ptpBadgeLbl, m + cardW - pad - 90, y + 9, 90, 20, TRUE);
-    MoveWindow(ptpLeaderBtn, m + pad, y + 34, cardW - 2 * pad, 36, TRUE);
-    MoveWindow(telemLbl, m + pad, y + 74, cardW - 2 * pad, 18, TRUE);
-    cards.push_back({cy, 98});
-    y += 98 + 12;
+    MoveWindow(GetDlgItem(win, 1116), centerX + pad, y + 9, 200, 20, TRUE);
+    MoveWindow(ptpBadgeLbl, centerX + cardW - pad - 90, y + 9, 90, 20, TRUE);
+    MoveWindow(ptpLeaderBtn, centerX + pad, y + 34, cardW - 2 * pad, 36, TRUE);
+    MoveWindow(telemLbl, centerX + pad, y + 74, cardW - 2 * pad, 18, TRUE);
+    cards.push_back({centerX, cy, cardW, 98});
 
-    // 7. LEVEL METERS (per active TX / RX channel)
-    MoveWindow(GetDlgItem(win, ID_LEVELS_HDR), m, y, cardW, 18, TRUE);
-    y += 22;
-    meterCardRc = RECT{m, y, m + cardW, y + 100};
-    cards.push_back({y, 100});
-    y += 100 + 10;
+    // Right Pane: Level Meters
+    MoveWindow(GetDlgItem(win, ID_LEVELS_HDR), rightX, topY, rightW, 18, TRUE);
+    const int meterTop = topY + 22;
+    const int meterH = std::max(200, botY - meterTop);
+    meterCardRc = RECT{rightX, meterTop, rightX + rightW, meterTop + meterH};
+    cards.push_back({rightX, meterTop, rightW, meterH});
 
-    // Console log fills remaining space above footer
-    int logH = std::max(60, h - kFooterH - 12 - y);
-    RECT logBox{m, y, m + cardW, y + logH};
-    inputBoxes.push_back({logBox, kColInput});
-    MoveWindow(logEdit, logBox.left + 8, logBox.top + 6, cardW - 16, logH - 12, TRUE);
-
-    // Footer button (Start/Stop right-aligned like macOS)
+    // Footer buttons (Start/Stop right-aligned)
     int btnY = h - kFooterH + 11;
-    MoveWindow(stopBtn, w - m - 210, btnY, 98, 32, TRUE);
-    MoveWindow(startBtn, w - m - 104, btnY, 104, 32, TRUE);
-    if (matrixBtn) MoveWindow(matrixBtn, std::max(250, w - 252), 11, 134, 30, TRUE);
+    MoveWindow(stopBtn, w - gap - 210, btnY, 98, 32, TRUE);
+    MoveWindow(startBtn, w - gap - 104, btnY, 104, 32, TRUE);
 
     InvalidateRect(win, nullptr, FALSE);
 }
@@ -1216,41 +1220,60 @@ void draw_meter_bar(HDC hdc, const RECT& rc, uint8_t code, bool vertical) {
     }
 }
 
-void paint_meter_row(HDC mem, const wchar_t* label, const std::vector<uint8_t>& lv, int fallbackN,
-                     int x0, int x1, int yTop, int barH) {
-    const int n = lv.empty() ? fallbackN : static_cast<int>(lv.size());
-    SelectObject(mem, fSection);
-    SetTextColor(mem, kColAccent);
-    RECT lr{x0, yTop, x0 + 28, yTop + barH};
-    DrawTextW(mem, label, -1, &lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    const int bx0 = x0 + 30;
-    if (n <= 0 || x1 <= bx0) return;
-    const double cw = static_cast<double>(x1 - bx0) / n;
-    const int step = (cw >= 14.0) ? 1 : ((cw >= 7.0) ? 4 : 8);
-    SelectObject(mem, fCaption);
-    SetTextColor(mem, kColMuted);
-    for (int c = 0; c < n; ++c) {
-        const int l = bx0 + static_cast<int>(c * cw);
-        const int r = std::max(l + 1, bx0 + static_cast<int>((c + 1) * cw) - (cw >= 4.0 ? 2 : 1));
-        RECT br{l, yTop, r, yTop + barH};
-        draw_meter_bar(mem, br, (c < static_cast<int>(lv.size())) ? lv[static_cast<size_t>(c)] : 0, true);
-        if (c == 0 || (c + 1) % step == 0) {
-            const std::wstring num = std::to_wstring(c + 1);
-            RECT nr{l - 8, yTop + barH + 1, r + 8, yTop + barH + 14};
-            DrawTextW(mem, num.c_str(), -1, &nr, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
-        }
-    }
-}
-
 void paint_level_meters(HDC mem) {
     if (meterCardRc.right <= meterCardRc.left) return;
-    const int pad = 12;
+    const int pad = 10;
     const int x0 = meterCardRc.left + pad;
     const int x1 = meterCardRc.right - pad;
-    const int txN = selected_channel_count();
-    const int rxN = txN;
-    paint_meter_row(mem, L"TX", liveTxLvl, txN, x0, x1, meterCardRc.top + 10, 30);
-    paint_meter_row(mem, L"RX", liveRxLvl, rxN, x0, x1, meterCardRc.top + 56, 30);
+    const int y0 = meterCardRc.top + 8;
+    const int y1 = meterCardRc.bottom - 8;
+    const int n = selected_channel_count();
+    if (n <= 0 || x1 <= x0 + 40 || y1 <= y0 + 24) return;
+
+    const int cols = (n > 32) ? 2 : 1;
+    const int rowsPerCol = (n + cols - 1) / cols;
+    const int colGap = 10;
+    const int colW = (x1 - x0 - (cols - 1) * colGap) / cols;
+    const int headerH = 18;
+    const int rowH = std::clamp((y1 - y0 - headerH) / std::max(1, rowsPerCol), 9, 22);
+    const int barH = std::clamp(rowH - 4, 5, 13);
+
+    for (int col = 0; col < cols; ++col) {
+        const int cx0 = x0 + col * (colW + colGap);
+        const int numW = 20;
+        const int barGap = 6;
+        const int barW = std::max(16, (colW - numW - barGap) / 2);
+        const int txX = cx0 + numW;
+        const int rxX = txX + barW + barGap;
+
+        SelectObject(mem, fCaption);
+        SetTextColor(mem, kColMuted);
+        RECT hCh{cx0, y0, cx0 + numW, y0 + headerH};
+        RECT hTx{txX, y0, txX + barW, y0 + headerH};
+        RECT hRx{rxX, y0, rxX + barW, y0 + headerH};
+        DrawTextW(mem, L"CH", -1, &hCh, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(mem, L"TX", -1, &hTx, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(mem, L"RX", -1, &hRx, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        SelectObject(mem, fCaption);
+        for (int r = 0; r < rowsPerCol; ++r) {
+            const int chIdx = col * rowsPerCol + r;
+            if (chIdx >= n) break;
+            const int ry = y0 + headerH + r * rowH;
+            const int by = ry + (rowH - barH) / 2;
+            RECT nr{cx0, ry, cx0 + numW - 2, ry + rowH};
+            SetTextColor(mem, kColMuted);
+            const std::wstring num = std::to_wstring(chIdx + 1);
+            DrawTextW(mem, num.c_str(), -1, &nr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+
+            const uint8_t txCode = (chIdx < static_cast<int>(liveTxLvl.size())) ? liveTxLvl[static_cast<size_t>(chIdx)] : 0;
+            const uint8_t rxCode = (chIdx < static_cast<int>(liveRxLvl.size())) ? liveRxLvl[static_cast<size_t>(chIdx)] : 0;
+            RECT txRc{txX, by, txX + barW, by + barH};
+            RECT rxRc{rxX, by, rxX + barW, by + barH};
+            draw_meter_bar(mem, txRc, txCode, false);
+            draw_meter_bar(mem, rxRc, rxCode, false);
+        }
+    }
 }
 
 void paint_chrome(HWND hwnd) {
@@ -1319,9 +1342,8 @@ void paint_chrome(HWND hwnd) {
     DrawTextW(mem, isRunning ? L"RUNNING" : L"STOPPED", -1, &stRc, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 
     // Raised rounded cards
-    const int m = 20;
     for (const auto& c : cards) {
-        RECT crc{m, c.y, w - m, c.y + c.h};
+        RECT crc{c.x, c.y, c.x + c.w, c.y + c.h};
         draw_round_rect(mem, crc, 10, kColRaised, kColBorder);
     }
 
@@ -1763,9 +1785,9 @@ LRESULT CALLBACK matrix_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_SIZE: {
         const int w = LOWORD(lp);
-        MoveWindow(mtxFollowBtn, std::max(260, w - 322), 10, 134, 28, TRUE);
-        MoveWindow(mtx1to1Btn, std::max(400, w - 180), 10, 78, 28, TRUE);
-        MoveWindow(mtxClearBtn, std::max(484, w - 94), 10, 82, 28, TRUE);
+        MoveWindow(mtxFollowBtn, std::max(180, w - 284), 10, 120, 28, TRUE);
+        MoveWindow(mtx1to1Btn, std::max(306, w - 158), 10, 72, 28, TRUE);
+        MoveWindow(mtxClearBtn, std::max(384, w - 80), 10, 72, 28, TRUE);
         sync_matrix_scrollbars();
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
@@ -1914,7 +1936,6 @@ LRESULT CALLBACK matrix_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     patch_set_channel(static_cast<uint16_t>(r), col);
                 }
                 rebuild_matrix_columns();
-                if (matrixBtn) InvalidateRect(matrixBtn, nullptr, TRUE);
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
         }
@@ -1931,29 +1952,6 @@ LRESULT CALLBACK matrix_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
-}
-
-void open_matrix_window() {
-    if (matrixWin && IsWindow(matrixWin)) {
-        if (IsIconic(matrixWin)) ShowWindow(matrixWin, SW_RESTORE);
-        SetForegroundWindow(matrixWin);
-        return;
-    }
-    RECT wr{};
-    GetWindowRect(win, &wr);
-    const int x = wr.left + 40;
-    const int y = wr.top + 40;
-    HWND mw = CreateWindowExW(0, L"OpenDVSRoutingMatrix", L"OpenDVS - Routing Matrix (TX \u00D7 RX)",
-                              WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_HSCROLL | WS_VSCROLL,
-                              x, y, 880, 620, win, nullptr, GetModuleHandleW(nullptr), nullptr);
-    if (mw) {
-        HICON bigIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR));
-        HICON smallIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR));
-        if (smallIcon) SendMessageW(mw, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
-        if (bigIcon) SendMessageW(mw, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
-        ShowWindow(mw, SW_SHOW);
-        UpdateWindow(mw);
-    }
 }
 
 LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -1981,13 +1979,14 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH, L"Consolas");
 
         // Section headers (painted on kColCanvas)
+        add(L"STATIC", L"ROUTING MATRIX  (TX \u00D7 RX)", 0, ID_MTX_HDR, fSection);
         add(L"STATIC", L"DEVICE", 0, 1100, fSection);
         add(L"STATIC", L"NETWORK", 0, 1102, fSection);
         add(L"STATIC", L"AUDIO & WINDOWS BRIDGES", 0, 1103, fSection);
         add(L"STATIC", L"TEST SIGNAL", 0, 1111, fSection);
         add(L"STATIC", L"FLOWS", 0, 1113, fSection);
         add(L"STATIC", L"CLOCK & STATUS", 0, 1115, fSection);
-        add(L"STATIC", L"LEVEL METERS  (TX = to network  \u00B7  RX = from network)", 0, ID_LEVELS_HDR, fSection);
+        add(L"STATIC", L"LEVEL METERS", 0, ID_LEVELS_HDR, fSection);
 
         // Card labels (painted on kColRaised)
         add(L"STATIC", L"Device name", 0, 1101, fBody);
@@ -2029,13 +2028,13 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         startBtn = add(WC_BUTTON, L"Start", BS_OWNERDRAW, START, fBold);
         stopBtn = add(WC_BUTTON, L"Stop", BS_OWNERDRAW, STOP, fBold);
-        matrixBtn = add(WC_BUTTON, L"Routing Matrix", BS_OWNERDRAW, MATRIX_BTN, fBold);
 
-        logEdit = add(WC_EDITW, L"", ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL,
-                      LOG, fMono);
+        matrixWin = CreateWindowExW(0, L"OpenDVSRoutingMatrix", L"",
+                                    WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_HSCROLL | WS_VSCROLL | WS_BORDER,
+                                    0, 0, 100, 100, hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
 
         for (HWND c : {ifaceBox, chModeBox, latBox, wasapiInBox, wasapiOutBox}) setup_modern_combo(c);
-        for (HWND e : {nameEdit, toneChEdit, logEdit}) set_ctrl_theme(e, L"DarkMode_Explorer");
+        for (HWND e : {nameEdit, toneChEdit}) set_ctrl_theme(e, L"DarkMode_Explorer");
 
         update_flow_label();
         refresh();
@@ -2044,8 +2043,8 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_GETMINMAXINFO: {
         auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
-        mmi->ptMinTrackSize.x = 620;
-        mmi->ptMinTrackSize.y = 660;
+        mmi->ptMinTrackSize.x = 1040;
+        mmi->ptMinTrackSize.y = 650;
         return 0;
     }
     case WM_SIZE:
@@ -2061,13 +2060,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         HWND ctrl = reinterpret_cast<HWND>(lp);
         int id = GetDlgCtrlID(ctrl);
         SetBkMode(hdc, TRANSPARENT);
-        // Section headers & log edit
-        if (ctrl == logEdit) {
-            SetBkColor(hdc, kColInput);
-            SetTextColor(hdc, kColText);
-            return reinterpret_cast<INT_PTR>(brInput);
-        }
-        if (id == 1100 || id == 1102 || id == 1103 || id == 1111 || id == 1113 || id == 1115 || id == ID_LEVELS_HDR) {
+        if (id == 1100 || id == 1102 || id == 1103 || id == 1111 || id == 1113 || id == 1115 || id == ID_LEVELS_HDR || id == ID_MTX_HDR) {
             SetTextColor(hdc, kColAccent);
             return reinterpret_cast<INT_PTR>(brCanvas);
         }
@@ -2119,12 +2112,6 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case STOP:
             draw_button(dis, kColPanel, kColRed, kColRed, L"Stop");
             return TRUE;
-        case MATRIX_BTN: {
-            std::wstring lbl = L"Routing Matrix";
-            if (!savedPatches.empty()) lbl += L" (" + std::to_wstring(savedPatches.size()) + L")";
-            draw_button(dis, kColPanel, kColInput, kColBorder, lbl.c_str());
-            return TRUE;
-        }
         case TONE:
             draw_toggle(dis, optTone, L"Send 1 kHz test tone", L"Replaces virtual device output while running.");
             return TRUE;
@@ -2150,8 +2137,6 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (matrixWin) { sync_matrix_scrollbars(); InvalidateRect(matrixWin, nullptr, FALSE); }
         } else if (id == REFRESH) {
             refresh();
-        } else if (id == MATRIX_BTN) {
-            open_matrix_window();
         } else if (id == TONE) {
             optTone = !optTone;
             InvalidateRect(toneBtn, nullptr, FALSE);
@@ -2186,7 +2171,6 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (patchChanged) save_routing();
         rebuild_matrix_columns();
-        if (matrixBtn) InvalidateRect(matrixBtn, nullptr, TRUE);
         if (matrixWin) {
             sync_matrix_scrollbars();
             InvalidateRect(matrixWin, nullptr, FALSE);
@@ -2284,14 +2268,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     wc.lpszClassName = L"OpenDVSControlPanel";
     if (!RegisterClassW(&wc)) return 1;
 
-    int w = (savedCfg.win_w >= 620) ? savedCfg.win_w : 720;
-    int h = (savedCfg.win_h >= 660) ? savedCfg.win_h : 900;
+    int w = (savedCfg.win_w >= 1040) ? savedCfg.win_w : 1240;
+    int h = (savedCfg.win_h >= 650) ? savedCfg.win_h : 720;
     {
-        // v0.3.5 adds the LEVEL METERS card: grow short saved windows so the log stays visible.
         RECT wa{};
-        const int maxH = (SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0) && wa.bottom > wa.top)
-            ? static_cast<int>(wa.bottom - wa.top) : 900;
-        h = std::min(std::max(h, 900), std::max(660, maxH));
+        if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0) && wa.right > wa.left && wa.bottom > wa.top) {
+            w = std::min(w, static_cast<int>(wa.right - wa.left));
+            h = std::min(h, static_cast<int>(wa.bottom - wa.top));
+        }
     }
     int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
     if (savedCfg.win_x != CW_USEDEFAULT && savedCfg.win_y != CW_USEDEFAULT) {
