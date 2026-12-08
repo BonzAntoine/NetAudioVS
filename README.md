@@ -24,6 +24,23 @@ NetAudioVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP
 
 ---
 
+## Screenshots
+
+### Windows Control Panel (`NetAudioVS v0.4.0`)
+
+<p align="center">
+  <img alt="NetAudioVS Windows Control Panel — 16x16 Routing Matrix, Level Meters, and PTPv2 Status" src="docs/assets/screenshot-windows-running.png" width="100%">
+</p>
+<p align="center">
+  <sub>3-pane Control Panel running 16×16 AES67 routing between <code>NetAudioVS-Mac</code> and <code>NetAudioVS-Win</code> with live RX level meters and PTPv2 telemetry.</sub>
+</p>
+
+| Channel Presets (`2×2` – `64×64`) | Latency Buffers (`4 ms` / `6 ms` / `10 ms`) |
+| :---: | :---: |
+| <img alt="NetAudioVS Channel Presets" src="docs/assets/screenshot-windows-channels.png" width="100%"> | <img alt="NetAudioVS Latency Options" src="docs/assets/screenshot-windows-latency.png" width="100%"> |
+
+---
+
 ## Feature Targets (Equivalent to Basic DVS over AES67)
 
 - **Channels:** Configurable up to **64×64 @ 48 kHz** (and local driver support up to 32×32 @ 96 kHz).
