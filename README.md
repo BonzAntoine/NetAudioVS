@@ -70,69 +70,65 @@ NetAudioVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP
 ## Directory Structure
 
 ```text
-dvs/
+NetAudioVS/
 ├── CMakeLists.txt
 ├── README.md
+├── CHANGELOG.md
 ├── docs/
-│   ├── assets/                # Brand logos & sized icon assets for GitHub docs
+│   ├── assets/                # Brand logos, icons, & UI screenshots
+│   ├── USER_GUIDE.md          # End-user installation, UI, & troubleshooting guide
 │   ├── ARCHITECTURE.md        # Engine architecture, shared memory IPC, and OS drivers
 │   ├── PROTOCOL_AES67.md      # PTPv2, SAP/SDP, RTP L24/L16, and QoS DSCP specifications
 │   ├── MIDAS_M32_SETUP.md     # Midas M32 Live + DN32-DANTE & network switch setup guide
 │   ├── PLATFORM_MACOS.md      # Build, CoreAudio sandbox, & .driver installation on macOS 12+
-│   ├── PLATFORM_WINDOWS.md    # Building & signing ASIO + WDM/WaveRT drivers on Windows 10
-│   └── DEVELOPMENT_PLAN.md    # Current module status, roadmap, & testing checklist
+│   ├── PLATFORM_WINDOWS.md    # Building & signing ASIO + WDM/WaveRT drivers on Windows 10/11
+│   ├── DEVELOPMENT_PLAN.md    # Module status, roadmap, & testing checklist
+│   └── PR_LIST.md             # Release & PR history
 ├── include/dvs/               # C++17 core engine headers
 ├── src/
-│   ├── core/                  # Socket, PTPv2, SAP/SDP, RTP, SHM, and engine implementations
-│   └── cli/                   # CLI daemon & router (planned)
+│   ├── core/                  # Socket, PTPv2, SAP/SDP, RTP, SHM, WASAPI, & engine
+│   └── cli/                   # CLI daemon & router (`netaudiovs`)
+├── apps/
+│   ├── macos/                 # SwiftUI Control Panel (`NetAudioVS.app`)
+│   └── windows/               # Native Win32 Control Panel (`NetAudioVSControl.exe`)
 ├── drivers/
-│   ├── macos_hal/             # CoreAudio AudioServerPlugIn (planned)
-│   └── windows/               # Windows ASIO & WDM WaveRT drivers (planned)
-└── tests/                     # Unit tests (planned)
+│   ├── macos_hal/             # CoreAudio AudioServerPlugIn (`NetAudioVS.driver`)
+│   └── windows/               # Windows ASIO DLL, WDM/WaveRT kernel driver, & setup helpers
+├── installer/windows/         # Standalone `NetAudioVS-Setup.exe` & portable staging scripts
+└── tests/                     # Unit tests (`ctest`)
 ```
 
 ---
 
-## Current Development Status
+## Current Development Status (`v0.4.0`)
 
-See full details in [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md).
+See [CHANGELOG.md](CHANGELOG.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) for details.
 
-- **Already implemented:**
-  - [CMakeLists.txt](CMakeLists.txt)
-  - [include/dvs/types.hpp](include/dvs/types.hpp)
-  - [include/dvs/net_socket.hpp](include/dvs/net_socket.hpp) & [src/core/net_socket.cpp](src/core/net_socket.cpp)
-  - [include/dvs/ptp_clock.hpp](include/dvs/ptp_clock.hpp) & [src/core/ptp_clock.cpp](src/core/ptp_clock.cpp)
-  - [include/dvs/sap_sdp.hpp](include/dvs/sap_sdp.hpp) & [src/core/sap_sdp.cpp](src/core/sap_sdp.cpp)
-  - [include/dvs/rtp_audio.hpp](include/dvs/rtp_audio.hpp) & [src/core/rtp_audio.cpp](src/core/rtp_audio.cpp)
-  - [include/dvs/shm_bridge.hpp](include/dvs/shm_bridge.hpp) & [src/core/shm_bridge.cpp](src/core/shm_bridge.cpp) — POSIX SHM (macOS/Linux)
-  - [include/dvs/aes67_engine.hpp](include/dvs/aes67_engine.hpp) & [src/core/aes67_engine.cpp](src/core/aes67_engine.cpp)
-  - [src/cli/main.cpp](src/cli/main.cpp) — `netaudiovs interfaces | discover | run`
-  - [tests/test_aes67.cpp](tests/test_aes67.cpp) — assertions for PTP, SAP/SDP, RTP L16/L24, `JitterBuffer`, `ShmBridge`
-  - [`drivers/macos_hal/`](drivers/macos_hal/) — CoreAudio HAL plug-in + manual install script
-  - [`apps/macos/main.swift`](apps/macos/main.swift) — SwiftUI control panel
+- **Implemented & Verified:**
+  - **AES67 Core Engine:** IEEE 1588-2008 PTPv2 (Leader & Follower), SAP/SDP discovery, RTP L16/L24, `JitterBuffer`, `ShmBridge`, and dynamic `2×2`–`64×64` channel routing matrix with 10 Hz per-channel level metering.
+  - **macOS (`≥ 12`, tested on Intel macOS):**
+    - CoreAudio HAL `AudioServerPlugIn` (`drivers/macos_hal/NetAudioVS.driver`), loaded by `coreaudiod`.
+    - Native SwiftUI Control Panel (`apps/macos/NetAudioVS.app`) built as Universal Binary (`x86_64;arm64`).
+    - Build & install: `cmake -S . -B build -DNETAUDIOVS_BUILD_MACOS_DRIVER=ON && cmake --build build && sudo ./drivers/macos_hal/install_macos_driver.sh && ./apps/macos/build_app.sh`.
+  - **Windows (`10/11`, tested on x64):**
+    - Native Win32 3-pane Control Panel (`apps/windows/NetAudioVSControl.exe`).
+    - ASIO driver (`NetAudioVS_ASIO.dll`), kernel-mode WDM/WaveRT driver (`NetAudioVS_WaveRT.sys`), WASAPI bridge (`In` / `Loopback` / `Out`), and standalone installer (`dist/NetAudioVS-Setup.exe`).
+    - Windows `ctest`: **4/4 passed** (`test_aes67`, `test_wdm_contract`, `test_wasapi_bridge`, `test_asio_driver`).
+  - **Cross-Platform LAN Audio Verified:** Live 16×16 AES67 bidirectional streaming and PTPv2 clock sync verified between `NetAudioVS-Win` and `NetAudioVS-Mac` (`lost=0`).
 
-- **Build + test (macOS 12.7.6):** `cmake -S . -B build -DNETAUDIOVS_BUILD_MACOS_DRIVER=ON`, `cmake --build build`, `ctest --test-dir build --output-on-failure` — 2/2 passed; plugin build & audio I/O tested in-process.
-- **Architecture:** builds produce universal binaries (`x86_64` + `arm64`) for the driver, daemon, and UI app. On Apple Silicon (M Series), the HAL plug-in **must** contain an `arm64` slice — `coreaudiod`'s driver-service process on Apple Silicon is arm64-only, and Rosetta does not translate dylibs into an arm64 process.
-- **System-wide HAL installation** requires `sudo`: `sudo ./drivers/macos_hal/install_macos_driver.sh`. Afterward NetAudioVS should appear in Audio MIDI Setup; actual installation/loading has not yet been verified.
-- The UI is built with `./apps/macos/build_app.sh`, then `open apps/macos/NetAudioVS.app`.
-
-- **Next stage (not yet implemented):**
-  - `drivers/windows/` — ASIO + WDM/WaveRT (requires Windows + WDK)
-
-> Verified on macOS 12.7.6 (AppleClang): 0-warning build, `ctest` 2/2 passed, and:
-> - TX 32 ch → 4 AES67 flows (`239.69.10.1`–`.4`), all 4 discovered via SAP by `netaudiovs discover`.
-> - `--rx-follow` auto-subscribes to third-party AES67 streams (tested with a mock transmitter): route appears, `rx` increments, `lost=0`.
-> - HAL driver tested in-process (`test_hal_plugin`); SwiftUI app builds and launches.
->
-> Not yet verified: driver loading by `coreaudiod` after installation (requires admin) and live testing with Midas M32 / Dante Controller.
+- **Not Yet Verified:**
+  - **Apple Silicon (`arm64`) hardware:** Universal Binary (`x86_64;arm64`) is configured, but runtime behavior on M-series Macs has not been tested yet.
+  - **Live Midas M32 + DN32-DANTE hardware test:** Interoperability testing with physical Dante/AES67 hardware via Dante Controller.
 
 ---
 
 ## Supporting Documentation
 
-1. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Component design & real-time data flow.
-2. [docs/PROTOCOL_AES67.md](docs/PROTOCOL_AES67.md) — AES67 network packet details & Dante compatibility.
-3. [docs/MIDAS_M32_SETUP.md](docs/MIDAS_M32_SETUP.md) — Configuring M32 Live, DN32-DANTE, Dante Controller, and the church network switch.
-4. [docs/PLATFORM_MACOS.md](docs/PLATFORM_MACOS.md) — CoreAudio HAL plugin development & installation on macOS ≥ 12.
-5. [docs/PLATFORM_WINDOWS.md](docs/PLATFORM_WINDOWS.md) — ASIO + WDM/WaveRT development & installation on Windows 10.
-6. [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) — Progress tracker & testing guide.
+1. [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — End-user setup, 3-pane UI walkthrough, telemetry reference, & troubleshooting.
+2. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Component design & real-time data flow.
+3. [docs/PROTOCOL_AES67.md](docs/PROTOCOL_AES67.md) — AES67 network packet details & Dante compatibility.
+4. [docs/MIDAS_M32_SETUP.md](docs/MIDAS_M32_SETUP.md) — Configuring M32 Live, DN32-DANTE, Dante Controller, and the church network switch.
+5. [docs/PLATFORM_MACOS.md](docs/PLATFORM_MACOS.md) — CoreAudio HAL plugin development & installation on macOS ≥ 12.
+6. [docs/PLATFORM_WINDOWS.md](docs/PLATFORM_WINDOWS.md) — ASIO + WDM/WaveRT development & installation on Windows 10/11.
+7. [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) — Progress tracker & testing guide.
+8. [docs/PR_LIST.md](docs/PR_LIST.md) — Release & PR history.
