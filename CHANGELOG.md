@@ -10,6 +10,10 @@ All notable changes to the **NetAudioVS** (formerly **OpenDVS**) project are doc
   - Added MIT `LICENSE` with third-party SDK & trademark notices.
   - Bumped version metadata to `0.4.0`.
 
+### Fixed
+- **macOS App Bundle Build Script (`apps/macos/build_app.sh`):**
+  - Created `NetAudioVS.app/Contents/MacOS` and `Contents/Resources` before invoking `swiftc` so universal binary compilation succeeds on fresh clones where empty bundle directories are not tracked by Git.
+
 ## [0.3.12] - 2026-12-08
 
 ### Added

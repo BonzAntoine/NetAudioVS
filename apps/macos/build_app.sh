@@ -12,6 +12,7 @@ if [[ ! -x "$build_dir/netaudiovs" ]]; then
 fi
 
 # Keep the UI slice in step with the universal CMake daemon/driver build.
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 archs="$(lipo -archs "$build_dir/netaudiovs")"
 
 slices=()
@@ -35,7 +36,6 @@ fi
 lipo -create "${slices[@]}" -output "$app/Contents/MacOS/NetAudioVS"
 rm -f "${slices[@]}"
 
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$build_dir/netaudiovs" "$app/Contents/Resources/netaudiovs"
 touch "$app"
 codesign --force --sign - "$app" >/dev/null 2>&1 || true
