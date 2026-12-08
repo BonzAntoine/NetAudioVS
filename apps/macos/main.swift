@@ -193,6 +193,12 @@ final class Daemon: ObservableObject {
 
     @Published var interfaces: [NetworkInterface] = []
     @Published var selected: String = "" { didSet { save(selected, Key.iface) } }
+    @Published var channelCount = 16 {
+        didSet {
+            txChannels = channelCount
+            rxChannels = channelCount
+        }
+    }
     @Published var txChannels = 16 { didSet { save(txChannels, Key.tx) } }
     @Published var rxChannels = 16 { didSet { save(rxChannels, Key.rx) } }
     @Published var latency = 4 { didSet { save(latency, Key.latency) } }
@@ -229,7 +235,7 @@ final class Daemon: ObservableObject {
     let binary: String
     static let appVersion: String =
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.5"
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.6"
 
     init() {
         binary = Daemon.locateBinary()
@@ -242,6 +248,10 @@ final class Daemon: ObservableObject {
         if let v = defaults.string(forKey: Key.iface) { selected = v }
         if defaults.object(forKey: Key.tx) != nil { txChannels = max(1, defaults.integer(forKey: Key.tx)) }
         if defaults.object(forKey: Key.rx) != nil { rxChannels = max(1, defaults.integer(forKey: Key.rx)) }
+        let presets = [2, 4, 8, 16, 32, 64]
+        let savedMax = max(txChannels, rxChannels)
+        let snapped = presets.first(where: { savedMax <= $0 }) ?? 64
+        channelCount = snapped
         if defaults.object(forKey: Key.latency) != nil {
             let l = defaults.integer(forKey: Key.latency)
             if [4, 6, 10].contains(l) { latency = l }
@@ -703,8 +713,15 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 8) {
             label("AUDIO", icon: "slider.horizontal.3")
             HStack(spacing: 16) {
-                picker("TX channels", $daemon.txChannels, [2, 8, 16, 32, 64], "")
-                picker("RX channels", $daemon.rxChannels, [2, 8, 16, 32, 64], "")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Channels (TX \u{00D7} RX)").font(.caption).foregroundColor(.secondary)
+                    Picker("Channels (TX \u{00D7} RX)", selection: $daemon.channelCount) {
+                        ForEach([2, 4, 8, 16, 32, 64], id: \.self) { n in Text("\(n)x\(n)").tag(n) }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity)
+                }
+                .frame(maxWidth: .infinity)
                 picker("Latency", $daemon.latency, [4, 6, 10], " ms")
             }
             .disabled(daemon.running)

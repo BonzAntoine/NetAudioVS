@@ -2,6 +2,13 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
+## [0.3.6] - 2026-12-08
+
+### Changed
+- **Unified `TX × RX` Channel Preset Dropdown (`apps/windows/main.cpp`, `apps/macos/main.swift`):**
+  - Replaced separate `TX channels` and `RX channels` inputs in both Windows and macOS Control Panels with a single symmetric **Channels (`TX × RX`)** dropdown offering `2x2`, `4x4`, `8x8`, `16x16`, `32x32`, and `64x64` presets (automatically snapping existing saved configs to the matching preset).
+  - Bumped version metadata to `0.3.6`.
+
 ## [0.3.5] - 2026-12-08
 
 ### Added

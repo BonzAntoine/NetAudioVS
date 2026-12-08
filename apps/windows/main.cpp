@@ -50,7 +50,8 @@ struct CardRect {
 };
 
 HWND win = nullptr, matrixWin = nullptr;
-HWND ifaceBox = nullptr, refreshBtn = nullptr, nameEdit = nullptr, txEdit = nullptr, rxEdit = nullptr;
+HWND ifaceBox = nullptr, refreshBtn = nullptr, nameEdit = nullptr, chModeBox = nullptr;
+constexpr int kChPresets[] = {2, 4, 8, 16, 32, 64};
 HWND latBox = nullptr, toneBtn = nullptr, toneChEdit = nullptr, followBtn = nullptr, ptpLeaderBtn = nullptr;
 HWND wasapiInBox = nullptr, wasapiOutBox = nullptr, startBtn = nullptr, stopBtn = nullptr, logEdit = nullptr;
 HWND matrixBtn = nullptr, mtx1to1Btn = nullptr, mtxClearBtn = nullptr, mtxFollowBtn = nullptr;
@@ -293,10 +294,22 @@ void send_daemon_cmd(const std::string& cmd) {
 
 std::wstring value(HWND h);
 
+int channel_preset_index(int ch) {
+    for (int i = 0; i < 6; ++i) {
+        if (ch <= kChPresets[i]) return i;
+    }
+    return 5;
+}
+
+int selected_channel_count() {
+    if (!chModeBox) return 16;
+    const LRESULT sel = SendMessageW(chModeBox, CB_GETCURSEL, 0, 0);
+    if (sel >= 0 && sel < 6) return kChPresets[sel];
+    return 16;
+}
+
 int matrix_rx_count() {
-    if (!rxEdit) return 16;
-    int n = _wtoi(value(rxEdit).c_str());
-    return std::clamp(n > 0 ? n : 16, 1, static_cast<int>(dvs::kMaxChannels));
+    return selected_channel_count();
 }
 
 void rebuild_matrix_columns() {
@@ -440,8 +453,9 @@ void save_config() {
         savedCfg.iface_ip = interfaces[sel].ipv4;
     }
     savedCfg.device_name = value(nameEdit);
-    savedCfg.tx = value(txEdit);
-    savedCfg.rx = value(rxEdit);
+    const std::wstring chStr = std::to_wstring(selected_channel_count());
+    savedCfg.tx = chStr;
+    savedCfg.rx = chStr;
     LRESULT li = SendMessageW(latBox, CB_GETCURSEL, 0, 0);
     if (li != CB_ERR) savedCfg.latency_idx = static_cast<int>(li);
     savedCfg.tone = optTone;
@@ -487,7 +501,7 @@ void save_config() {
 
 void update_flow_label() {
     if (!flowValLbl) return;
-    int tx = std::max(1, _wtoi(value(txEdit).c_str()));
+    int tx = selected_channel_count();
     int flows = (tx + 7) / 8;
     std::wstring txt = std::to_wstring(flows) + L" x 8 ch";
     SetWindowTextW(flowValLbl, txt.c_str());
@@ -526,7 +540,7 @@ void log_append(const std::wstring& s) {
 
 void set_running(bool on) {
     isRunning = on;
-    for (HWND h : {ifaceBox, refreshBtn, nameEdit, txEdit, rxEdit, latBox,
+    for (HWND h : {ifaceBox, refreshBtn, nameEdit, chModeBox, latBox,
                    toneBtn, toneChEdit, ptpLeaderBtn, wasapiInBox, wasapiOutBox, startBtn}) {
         EnableWindow(h, !on);
     }
@@ -764,7 +778,8 @@ void start_daemon() {
         MessageBoxW(win, L"Select a network interface first.", L"OpenDVS", MB_ICONWARNING);
         return;
     }
-    auto tx = value(txEdit), rx = value(rxEdit), name = value(nameEdit), toneCh = value(toneChEdit);
+    const std::wstring chStr = std::to_wstring(selected_channel_count());
+    auto tx = chStr, rx = chStr, name = value(nameEdit), toneCh = value(toneChEdit);
     LRESULT li = SendMessageW(latBox, CB_GETCURSEL, 0, 0);
     if (tx.empty() || rx.empty() || li == CB_ERR) {
         MessageBoxW(win, L"Set TX/RX channels and latency.", L"OpenDVS", MB_ICONWARNING);
@@ -1106,17 +1121,11 @@ void layout(int w, int h) {
     MoveWindow(GetDlgItem(win, 1103), m, y, cardW, 18, TRUE);
     y += 22;
     cy = y;
-    int thirdW = (cardW - 2 * pad - 24) / 3;
-    MoveWindow(GetDlgItem(win, 1104), m + pad, y + 8, thirdW, 16, TRUE);
-    MoveWindow(GetDlgItem(win, 1105), m + pad + thirdW + 12, y + 8, thirdW, 16, TRUE);
-    MoveWindow(GetDlgItem(win, 1106), m + pad + 2 * (thirdW + 12), y + 8, thirdW, 16, TRUE);
-    RECT txBox{m + pad, y + 26, m + pad + thirdW, y + 54};
-    RECT rxBox{m + pad + thirdW + 12, y + 26, m + pad + 2 * thirdW + 12, y + 54};
-    MoveWindow(txEdit, txBox.left + 6, txBox.top + 5, thirdW - 12, 18, TRUE);
-    MoveWindow(rxEdit, rxBox.left + 6, rxBox.top + 5, thirdW - 12, 18, TRUE);
-    inputBoxes.push_back({txBox, kColInput});
-    inputBoxes.push_back({rxBox, kColInput});
-    MoveWindow(latBox, m + pad + 2 * (thirdW + 12), y + 26, thirdW, 180, TRUE);
+    int halfW = (cardW - 2 * pad - 12) / 2;
+    MoveWindow(GetDlgItem(win, 1104), m + pad, y + 8, halfW, 16, TRUE);
+    MoveWindow(GetDlgItem(win, 1106), m + pad + halfW + 12, y + 8, halfW, 16, TRUE);
+    MoveWindow(chModeBox, m + pad, y + 26, halfW, 200, TRUE);
+    MoveWindow(latBox, m + pad + halfW + 12, y + 26, halfW, 180, TRUE);
 
     MoveWindow(GetDlgItem(win, 1107), m + pad, y + 66, 120, 22, TRUE);
     MoveWindow(wasapiInBox, m + pad + 124, y + 62, cardW - 2 * pad - 124, 220, TRUE);
@@ -1238,8 +1247,8 @@ void paint_level_meters(HDC mem) {
     const int pad = 12;
     const int x0 = meterCardRc.left + pad;
     const int x1 = meterCardRc.right - pad;
-    const int txN = std::clamp(_wtoi(value(txEdit).c_str()), 1, static_cast<int>(dvs::kMaxChannels));
-    const int rxN = matrix_rx_count();
+    const int txN = selected_channel_count();
+    const int rxN = txN;
     paint_meter_row(mem, L"TX", liveTxLvl, txN, x0, x1, meterCardRc.top + 10, 30);
     paint_meter_row(mem, L"RX", liveRxLvl, rxN, x0, x1, meterCardRc.top + 56, 30);
 }
@@ -1982,8 +1991,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         // Card labels (painted on kColRaised)
         add(L"STATIC", L"Device name", 0, 1101, fBody);
-        add(L"STATIC", L"TX channels", 0, 1104, fCaption);
-        add(L"STATIC", L"RX channels", 0, 1105, fCaption);
+        add(L"STATIC", L"Channels (TX \u00D7 RX)", 0, 1104, fCaption);
         add(L"STATIC", L"Latency", 0, 1106, fCaption);
         add(L"STATIC", L"WASAPI In (TX)", 0, 1107, fBody);
         add(L"STATIC", L"WASAPI Out (RX)", 0, 1108, fBody);
@@ -2001,8 +2009,12 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ifaceBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, IFACE, fBody);
         refreshBtn = add(WC_BUTTON, L"Refresh", BS_OWNERDRAW, REFRESH, fBold);
 
-        txEdit = add(WC_EDITW, savedCfg.tx.c_str(), ES_NUMBER | ES_CENTER, TX, fBody);
-        rxEdit = add(WC_EDITW, savedCfg.rx.c_str(), ES_NUMBER | ES_CENTER, RX, fBody);
+        chModeBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_TABSTOP, TX, fBody);
+        for (auto s : {L"2x2", L"4x4", L"8x8", L"16x16", L"32x32", L"64x64"}) {
+            SendMessageW(chModeBox, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s));
+        }
+        const int savedCh = std::max(_wtoi(savedCfg.tx.c_str()), _wtoi(savedCfg.rx.c_str()));
+        SendMessageW(chModeBox, CB_SETCURSEL, channel_preset_index(savedCh > 0 ? savedCh : 16), 0);
         latBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_TABSTOP, LAT, fBody);
         for (auto s : {L"4 ms", L"6 ms", L"10 ms"}) SendMessageW(latBox, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s));
         SendMessageW(latBox, CB_SETCURSEL, savedCfg.latency_idx, 0);
@@ -2022,8 +2034,8 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         logEdit = add(WC_EDITW, L"", ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL,
                       LOG, fMono);
 
-        for (HWND c : {ifaceBox, latBox, wasapiInBox, wasapiOutBox}) setup_modern_combo(c);
-        for (HWND e : {nameEdit, txEdit, rxEdit, toneChEdit, logEdit}) set_ctrl_theme(e, L"DarkMode_Explorer");
+        for (HWND c : {ifaceBox, chModeBox, latBox, wasapiInBox, wasapiOutBox}) setup_modern_combo(c);
+        for (HWND e : {nameEdit, toneChEdit, logEdit}) set_ctrl_theme(e, L"DarkMode_Explorer");
 
         update_flow_label();
         refresh();
@@ -2065,7 +2077,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             else SetTextColor(hdc, kColOrange);
             return reinterpret_cast<INT_PTR>(brRaised);
         }
-        if (id == 1104 || id == 1105 || id == 1106 || id == 1112 || id == ID_TELEM) {
+        if (id == 1104 || id == 1106 || id == 1112 || id == ID_TELEM) {
             SetTextColor(hdc, kColMuted);
             return reinterpret_cast<INT_PTR>(brRaised);
         }
@@ -2092,6 +2104,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (!dis) return FALSE;
         switch (dis->CtlID) {
         case IFACE:
+        case TX:
         case LAT:
         case WASAPI_IN:
         case WASAPI_OUT:
@@ -2127,13 +2140,13 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COMMAND: {
         const int id = LOWORD(wp);
         const int code = HIWORD(wp);
-        if ((id == IFACE || id == LAT || id == WASAPI_IN || id == WASAPI_OUT) &&
+        if ((id == IFACE || id == TX || id == LAT || id == WASAPI_IN || id == WASAPI_OUT) &&
             (code == CBN_DROPDOWN || code == CBN_CLOSEUP || code == CBN_SELCHANGE)) {
             if (lp) InvalidateRect(reinterpret_cast<HWND>(lp), nullptr, FALSE);
         }
-        if (id == TX && code == EN_CHANGE) {
+        if (id == TX && code == CBN_SELCHANGE) {
             update_flow_label();
-        } else if (id == RX && code == EN_CHANGE) {
+            InvalidateRect(win, &meterCardRc, FALSE);
             if (matrixWin) { sync_matrix_scrollbars(); InvalidateRect(matrixWin, nullptr, FALSE); }
         } else if (id == REFRESH) {
             refresh();
