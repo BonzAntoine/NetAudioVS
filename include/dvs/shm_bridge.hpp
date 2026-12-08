@@ -39,6 +39,7 @@ public:
     uint16_t tx_channels() const;
     uint16_t rx_channels() const;
     uint32_t capacity_frames() const;
+    uint64_t session_id() const;
     uint32_t tx_buffered_frames() const;
     uint32_t rx_buffered_frames() const;
 
@@ -80,6 +81,7 @@ private:
         std::atomic<uint64_t> rx_overruns{0};
         std::atomic<uint64_t> daemon_heartbeat_ms{0};
         std::atomic<uint64_t> driver_heartbeat_ms{0};
+        uint64_t session_id = 0;
     };
 
     static size_t bytes_needed(uint32_t capacity_frames, uint16_t tx_channels, uint16_t rx_channels);

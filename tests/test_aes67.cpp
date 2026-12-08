@@ -291,6 +291,8 @@ void test_shm_bridge() {
     CHECK(driver.attach());
     CHECK(driver.is_open());
     CHECK(!driver.is_creator());
+    CHECK(creator.session_id() != 0);
+    CHECK(driver.session_id() == creator.session_id());
 
     const float tx_frames[8] = {0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f};
     creator.write_tx(tx_frames, 2); // 2 frames x 4 channels
@@ -551,7 +553,26 @@ void test_shm_buffered_counts() {
     CHECK(shm.read_rx(out.data(), 48) == 48);
     CHECK(shm.tx_buffered_frames() == 464);
     CHECK(shm.rx_buffered_frames() == 464);
+    const uint64_t first_session = shm.session_id();
     shm.detach();
+    // Re-creating the segment (daemon restart) must publish a new session so drivers re-attach.
+    CHECK(shm.create(48000, 2, 2, 4));
+    CHECK(shm.session_id() != 0);
+    CHECK(shm.session_id() != first_session);
+    shm.detach();
+}
+
+void test_meter_level_encoding() {
+    using dvs::Aes67Engine;
+    CHECK(Aes67Engine::encode_meter_level(0.0f) == 0);
+    CHECK(Aes67Engine::encode_meter_level(0.0005f) == 0);   // below -60 dBFS
+    CHECK(Aes67Engine::encode_meter_level(1.0f) == 255);    // clip
+    CHECK(Aes67Engine::encode_meter_level(1.5f) == 255);
+    const uint8_t minus6 = Aes67Engine::encode_meter_level(0.5f);
+    CHECK(minus6 >= 225 && minus6 <= 232);
+    const uint8_t minus60 = Aes67Engine::encode_meter_level(0.001f);
+    CHECK(minus60 >= 1 && minus60 <= 3);
+    CHECK(Aes67Engine::encode_meter_level(0.25f) < minus6);
 }
 
 void test_rx_routing_matrix_patches() {
@@ -642,6 +663,7 @@ int main() {
     test_jitter_buffer_declick_ramp();
     test_shm_bridge();
     test_shm_buffered_counts();
+    test_meter_level_encoding();
     test_rx_routing_matrix_patches();
     test_plan_tx_flows();
     test_rx_sequence_tracking();

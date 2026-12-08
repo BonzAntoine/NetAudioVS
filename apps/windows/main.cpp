@@ -6,6 +6,7 @@
 #include "dvs/types.hpp"
 #include "dvs/wasapi_bridge.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <mutex>
@@ -21,7 +22,8 @@ constexpr int START = 1007, STOP = 1008, REFRESH = 1009, LOG = 1010, WASAPI_IN =
 constexpr int NAME = 1013, TONE_CH = 1014, PTP_LEADER = 1015, MATRIX_BTN = 1016;
 constexpr int MTX_1TO1 = 2001, MTX_CLEAR = 2002, MTX_FOLLOW = 2003;
 constexpr int ID_FLOW_VAL = 1120, ID_PTP_BADGE = 1121, ID_TELEM = 1122, ID_HDR_STATUS = 1123;
-constexpr UINT WM_LOG = WM_APP + 1, WM_EXIT = WM_APP + 2, WM_MATRIX_SYNC = WM_APP + 3;
+constexpr UINT WM_LOG = WM_APP + 1, WM_EXIT = WM_APP + 2, WM_MATRIX_SYNC = WM_APP + 3, WM_METER = WM_APP + 4;
+constexpr int ID_LEVELS_HDR = 1117;
 
 // macOS-matched dark palette
 constexpr COLORREF kColCanvas = RGB(26, 28, 31);   // #1A1C1F
@@ -126,6 +128,13 @@ bool hasStagedPatches = false;
 uint64_t stagedTxSig = 0;
 uint64_t stagedRxSig = 0;
 uint64_t stagedLateTicks = 0;
+std::vector<uint8_t> stagedTxLvl;
+std::vector<uint8_t> stagedRxLvl;
+
+// Display meter levels (0 = silent, 1..254 = -60..0 dBFS, 255 = clip), decayed on the UI thread.
+std::vector<uint8_t> liveTxLvl;
+std::vector<uint8_t> liveRxLvl;
+RECT meterCardRc{};
 
 std::vector<DiscoveredStream> remoteStreams;
 std::vector<MatrixPatch> savedPatches;
@@ -531,6 +540,8 @@ void set_running(bool on) {
         liveTxSigMask = 0;
         liveRxSigMask = 0;
         liveLateTicks = 0;
+        liveTxLvl.clear();
+        liveRxLvl.clear();
     }
     InvalidateRect(win, nullptr, FALSE);
     InvalidateRect(startBtn, nullptr, TRUE);
@@ -671,13 +682,29 @@ void handle_proto_line(const std::string& raw,
     } else if (line.rfind("@SIG\t", 0) == 0) {
         const auto f = split_char(line, '\t');
         if (f.size() >= 4) {
+            std::lock_guard<std::mutex> lk(protoMu);
+            stagedTxSig = _strtoui64(f[1].c_str(), nullptr, 16);
+            stagedRxSig = _strtoui64(f[2].c_str(), nullptr, 16);
+            stagedLateTicks = _strtoui64(f[3].c_str(), nullptr, 10);
+        }
+    } else if (line.rfind("@MTR\t", 0) == 0) {
+        const auto f = split_char(line, '\t');
+        if (f.size() >= 5) {
+            auto decode = [](const std::string& hex, int n) {
+                n = std::clamp(n, 0, static_cast<int>(dvs::kMaxChannels));
+                std::vector<uint8_t> v(static_cast<size_t>(n), 0);
+                for (int i = 0; i < n && static_cast<size_t>(i * 2 + 1) < hex.size(); ++i) {
+                    v[static_cast<size_t>(i)] = static_cast<uint8_t>(
+                        std::strtoul(hex.substr(static_cast<size_t>(i) * 2, 2).c_str(), nullptr, 16));
+                }
+                return v;
+            };
             {
                 std::lock_guard<std::mutex> lk(protoMu);
-                stagedTxSig = _strtoui64(f[1].c_str(), nullptr, 16);
-                stagedRxSig = _strtoui64(f[2].c_str(), nullptr, 16);
-                stagedLateTicks = _strtoui64(f[3].c_str(), nullptr, 10);
+                stagedTxLvl = decode(f[3], std::atoi(f[1].c_str()));
+                stagedRxLvl = decode(f[4], std::atoi(f[2].c_str()));
             }
-            PostMessageW(win, WM_MATRIX_SYNC, 0, 0);
+            PostMessageW(win, WM_METER, 0, 0);
         }
     }
 }
@@ -1131,7 +1158,14 @@ void layout(int w, int h) {
     MoveWindow(ptpLeaderBtn, m + pad, y + 34, cardW - 2 * pad, 36, TRUE);
     MoveWindow(telemLbl, m + pad, y + 74, cardW - 2 * pad, 18, TRUE);
     cards.push_back({cy, 98});
-    y += 98 + 10;
+    y += 98 + 12;
+
+    // 7. LEVEL METERS (per active TX / RX channel)
+    MoveWindow(GetDlgItem(win, ID_LEVELS_HDR), m, y, cardW, 18, TRUE);
+    y += 22;
+    meterCardRc = RECT{m, y, m + cardW, y + 100};
+    cards.push_back({y, 100});
+    y += 100 + 10;
 
     // Console log fills remaining space above footer
     int logH = std::max(60, h - kFooterH - 12 - y);
@@ -1146,6 +1180,68 @@ void layout(int w, int h) {
     if (matrixBtn) MoveWindow(matrixBtn, std::max(250, w - 252), 11, 134, 30, TRUE);
 
     InvalidateRect(win, nullptr, FALSE);
+}
+
+// Segmented peak meter: green below -18 dBFS, yellow to -6 dBFS, red above (solid red on clip).
+void draw_meter_bar(HDC hdc, const RECT& rc, uint8_t code, bool vertical) {
+    HBRUSH bg = CreateSolidBrush(RGB(18, 20, 23));
+    FillRect(hdc, &rc, bg);
+    DeleteObject(bg);
+    if (code == 0) return;
+    const int len = vertical ? static_cast<int>(rc.bottom - rc.top) : static_cast<int>(rc.right - rc.left);
+    if (len <= 0) return;
+    const int fill = std::clamp(static_cast<int>(std::lround(len * (code / 255.0))), 1, len);
+    const int gEnd = static_cast<int>(len * 0.698);
+    const int yEnd = static_cast<int>(len * 0.897);
+    struct Zone { int a; int b; COLORREF c; };
+    const Zone zones[3] = {{0, gEnd, kColGreen}, {gEnd, yEnd, RGB(240, 200, 40)}, {yEnd, len, kColRed}};
+    for (const auto& z : zones) {
+        const int a = z.a;
+        const int b = std::min(z.b, fill);
+        if (b <= a) continue;
+        RECT zr = vertical ? RECT{rc.left, rc.bottom - b, rc.right, rc.bottom - a}
+                           : RECT{rc.left + a, rc.top, rc.left + b, rc.bottom};
+        HBRUSH zb = CreateSolidBrush(code >= 255 ? kColRed : z.c);
+        FillRect(hdc, &zr, zb);
+        DeleteObject(zb);
+    }
+}
+
+void paint_meter_row(HDC mem, const wchar_t* label, const std::vector<uint8_t>& lv, int fallbackN,
+                     int x0, int x1, int yTop, int barH) {
+    const int n = lv.empty() ? fallbackN : static_cast<int>(lv.size());
+    SelectObject(mem, fSection);
+    SetTextColor(mem, kColAccent);
+    RECT lr{x0, yTop, x0 + 28, yTop + barH};
+    DrawTextW(mem, label, -1, &lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    const int bx0 = x0 + 30;
+    if (n <= 0 || x1 <= bx0) return;
+    const double cw = static_cast<double>(x1 - bx0) / n;
+    const int step = (cw >= 14.0) ? 1 : ((cw >= 7.0) ? 4 : 8);
+    SelectObject(mem, fCaption);
+    SetTextColor(mem, kColMuted);
+    for (int c = 0; c < n; ++c) {
+        const int l = bx0 + static_cast<int>(c * cw);
+        const int r = std::max(l + 1, bx0 + static_cast<int>((c + 1) * cw) - (cw >= 4.0 ? 2 : 1));
+        RECT br{l, yTop, r, yTop + barH};
+        draw_meter_bar(mem, br, (c < static_cast<int>(lv.size())) ? lv[static_cast<size_t>(c)] : 0, true);
+        if (c == 0 || (c + 1) % step == 0) {
+            const std::wstring num = std::to_wstring(c + 1);
+            RECT nr{l - 8, yTop + barH + 1, r + 8, yTop + barH + 14};
+            DrawTextW(mem, num.c_str(), -1, &nr, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+        }
+    }
+}
+
+void paint_level_meters(HDC mem) {
+    if (meterCardRc.right <= meterCardRc.left) return;
+    const int pad = 12;
+    const int x0 = meterCardRc.left + pad;
+    const int x1 = meterCardRc.right - pad;
+    const int txN = std::clamp(_wtoi(value(txEdit).c_str()), 1, static_cast<int>(dvs::kMaxChannels));
+    const int rxN = matrix_rx_count();
+    paint_meter_row(mem, L"TX", liveTxLvl, txN, x0, x1, meterCardRc.top + 10, 30);
+    paint_meter_row(mem, L"RX", liveRxLvl, rxN, x0, x1, meterCardRc.top + 56, 30);
 }
 
 void paint_chrome(HWND hwnd) {
@@ -1224,6 +1320,9 @@ void paint_chrome(HWND hwnd) {
     for (const auto& box : inputBoxes) {
         draw_round_rect(mem, box.rc, 8, box.bg, kColBorder);
     }
+
+    SetBkMode(mem, TRANSPARENT);
+    paint_level_meters(mem);
 
     // Footer bar
     RECT ftr{0, h - kFooterH, w, h};
@@ -1556,17 +1655,9 @@ void paint_matrix(HWND hwnd) {
             FillRect(mem, &rrc, hbr);
             DeleteObject(hbr);
         }
-        const bool sig = (r < 64) && ((liveRxSigMask & (1ULL << r)) != 0);
-        COLORREF ledCol = sig ? kColGreen : RGB(62, 66, 74);
-        HBRUSH lbr = CreateSolidBrush(ledCol);
-        HPEN lpen = CreatePen(PS_SOLID, 1, ledCol);
-        HGDIOBJ ob = SelectObject(mem, lbr);
-        HGDIOBJ op = SelectObject(mem, lpen);
-        Ellipse(mem, 10, y + 9, 18, y + 17);
-        SelectObject(mem, ob);
-        SelectObject(mem, op);
-        DeleteObject(lbr);
-        DeleteObject(lpen);
+        const uint8_t rxLvl = (r < static_cast<int>(liveRxLvl.size())) ? liveRxLvl[static_cast<size_t>(r)] : 0;
+        RECT mbar{9, y + 4, 17, y + kMtxCellH - 4};
+        draw_meter_bar(mem, mbar, rxLvl, true);
 
         SelectObject(mem, fMono);
         SetTextColor(mem, (r == mtxHoverRow) ? kColText : kColMuted);
@@ -1887,6 +1978,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         add(L"STATIC", L"TEST SIGNAL", 0, 1111, fSection);
         add(L"STATIC", L"FLOWS", 0, 1113, fSection);
         add(L"STATIC", L"CLOCK & STATUS", 0, 1115, fSection);
+        add(L"STATIC", L"LEVEL METERS  (TX = to network  \u00B7  RX = from network)", 0, ID_LEVELS_HDR, fSection);
 
         // Card labels (painted on kColRaised)
         add(L"STATIC", L"Device name", 0, 1101, fBody);
@@ -1963,7 +2055,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SetTextColor(hdc, kColText);
             return reinterpret_cast<INT_PTR>(brInput);
         }
-        if (id == 1100 || id == 1102 || id == 1103 || id == 1111 || id == 1113 || id == 1115) {
+        if (id == 1100 || id == 1102 || id == 1103 || id == 1111 || id == 1113 || id == 1115 || id == ID_LEVELS_HDR) {
             SetTextColor(hdc, kColAccent);
             return reinterpret_cast<INT_PTR>(brCanvas);
         }
@@ -2088,6 +2180,32 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
+    case WM_METER: {
+        std::vector<uint8_t> tx, rx;
+        {
+            std::lock_guard<std::mutex> lk(protoMu);
+            tx = stagedTxLvl;
+            rx = stagedRxLvl;
+        }
+        if (!isRunning) return 0;
+        auto blend = [](std::vector<uint8_t>& disp, const std::vector<uint8_t>& in) {
+            if (disp.size() != in.size()) disp.assign(in.size(), 0);
+            for (size_t i = 0; i < in.size(); ++i) {
+                const int decayed = std::max(0, static_cast<int>(disp[i]) - 14);
+                disp[i] = static_cast<uint8_t>(std::max<int>(in[i], decayed));
+            }
+        };
+        blend(liveTxLvl, tx);
+        blend(liveRxLvl, rx);
+        InvalidateRect(win, &meterCardRc, FALSE);
+        if (matrixWin) {
+            RECT mc{};
+            GetClientRect(matrixWin, &mc);
+            RECT band{0, kMtxToolH + kMtxTopH, kMtxLeftW, mc.bottom};
+            InvalidateRect(matrixWin, &band, FALSE);
+        }
+        return 0;
+    }
     case WM_LOG: {
         auto* s = reinterpret_cast<std::wstring*>(lp);
         if (s) { log_append(*s); delete s; }
@@ -2154,7 +2272,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (!RegisterClassW(&wc)) return 1;
 
     int w = (savedCfg.win_w >= 620) ? savedCfg.win_w : 720;
-    int h = (savedCfg.win_h >= 660) ? savedCfg.win_h : 780;
+    int h = (savedCfg.win_h >= 660) ? savedCfg.win_h : 900;
+    {
+        // v0.3.5 adds the LEVEL METERS card: grow short saved windows so the log stays visible.
+        RECT wa{};
+        const int maxH = (SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0) && wa.bottom > wa.top)
+            ? static_cast<int>(wa.bottom - wa.top) : 900;
+        h = std::min(std::max(h, 900), std::max(660, maxH));
+    }
     int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
     if (savedCfg.win_x != CW_USEDEFAULT && savedCfg.win_y != CW_USEDEFAULT) {
         RECT rc{savedCfg.win_x, savedCfg.win_y, savedCfg.win_x + w, savedCfg.win_y + h};

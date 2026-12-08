@@ -2,6 +2,19 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
+## [0.3.5] - 2026-12-08
+
+### Added
+- **Per-Channel Live Level Meters (`src/core/aes67_engine.cpp`, `src/cli/main.cpp`, `apps/windows/main.cpp`, `apps/macos/main.swift`):**
+  - The engine now tracks per-channel peak levels for every active TX channel (audio sent to the network) and RX channel (audio received from the network) over 100 ms windows (`EngineStats::tx_peaks` / `rx_peaks`), encoded as `0` (silence), `1..254` (`-60..0 dBFS`) or `255` (clip) by `Aes67Engine::encode_meter_level()`.
+  - `--control` mode now emits a `@MTR\t<tx_n>\t<rx_n>\t<tx_hex>\t<rx_hex>` line (and `@SIG`) at ~10 Hz.
+  - Windows and macOS Control Panels gained a **LEVEL METERS** card with segmented green/yellow/red bars per TX and RX channel, and the Routing Matrix RX row LED was replaced by a live mini meter, so you can see right away whether audio actually enters or leaves each channel.
+
+### Fixed
+- **Silent Audio After Daemon Restart on macOS (`include/dvs/shm_bridge.hpp`, `src/core/shm_bridge.cpp`, `drivers/macos_hal/OpenDVSPlugIn.cpp`):**
+  - Restarting the OpenDVS daemon (Stop/Start, or app relaunch) while an app kept the CoreAudio device running left the HAL plug-in mapped to the old, unlinked shared-memory segment, so TX and RX were both silent until CoreAudio fully restarted IO. Each segment now carries a unique `session_id`; the HAL watcher detects a new session and requests a device configuration change to re-attach (also resetting RX priming).
+  - Bumped version metadata to `0.3.5`.
+
 ## [0.3.4] - 2026-12-08
 
 ### Fixed

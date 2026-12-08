@@ -59,6 +59,7 @@ uint32_t ShmBridge::sample_rate() const { return base_ ? header()->sample_rate :
 uint16_t ShmBridge::tx_channels() const { return base_ ? header()->tx_channels : 0; }
 uint16_t ShmBridge::rx_channels() const { return base_ ? header()->rx_channels : 0; }
 uint32_t ShmBridge::capacity_frames() const { return base_ ? header()->capacity_frames : 0; }
+uint64_t ShmBridge::session_id() const { return base_ ? header()->session_id : 0; }
 
 uint32_t ShmBridge::tx_buffered_frames() const {
     if (!is_open()) return 0;
@@ -95,6 +96,9 @@ void ShmBridge::init_header(uint32_t sample_rate, uint16_t tx_channels, uint16_t
     h->rx_overruns.store(0);
     h->daemon_heartbeat_ms.store(0);
     h->driver_heartbeat_ms.store(0);
+    static std::atomic<uint64_t> seq{1};
+    const uint64_t sid = steady_clock_ns() ^ (seq.fetch_add(1, std::memory_order_relaxed) << 40);
+    h->session_id = sid ? sid : 1ULL;
     const size_t samples = static_cast<size_t>(capacity) * (tx_channels + rx_channels);
     std::memset(static_cast<void*>(tx_ring()), 0, samples * sizeof(float));
 }

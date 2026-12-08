@@ -182,7 +182,15 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
     tx_shm_burst_frames_ = 0;
     tx_sig_window_ = 0;
     rx_sig_window_ = 0;
+    tx_peak_window_.fill(0.0f);
+    rx_peak_window_.fill(0.0f);
     next_rx_local_ = 0;
+    {
+        std::lock_guard<std::mutex> lk(stats_mutex_);
+        stats_ = EngineStats{};
+        stats_.active_tx_channels = config_.tx_channels;
+        stats_.active_rx_channels = config_.rx_channels;
+    }
 
     const uint32_t frames = std::max<uint32_t>(1, config_.sample_rate / 1000);
     tx_block_.assign(static_cast<size_t>(frames) * config_.tx_channels, 0.0f);
@@ -755,10 +763,16 @@ void Aes67Engine::io_loop() {
         if ((tick % 100) == 0) {
             shm_.note_daemon_heartbeat();
             std::lock_guard<std::mutex> lk(stats_mutex_);
+            stats_.active_tx_channels = config_.tx_channels;
+            stats_.active_rx_channels = config_.rx_channels;
             stats_.tx_signal_mask = tx_sig_window_;
             stats_.rx_signal_mask = rx_sig_window_;
+            stats_.tx_peaks = tx_peak_window_;
+            stats_.rx_peaks = rx_peak_window_;
             tx_sig_window_ = 0;
             rx_sig_window_ = 0;
+            tx_peak_window_.fill(0.0f);
+            rx_peak_window_.fill(0.0f);
         }
         if (!wdm_.is_open() && (tick % 1000) == 0) wdm_.open();
     }
@@ -773,6 +787,7 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
     const uint16_t tx_channels = config_.tx_channels;
     uint64_t tick_tx_underruns = 0;
     uint64_t tick_tx_clips = 0;
+    bool has_tx_audio = false;
 
     if (test_tone_.load()) {
         std::fill(tx_block_.begin(), tx_block_.end(), 0.0f);
@@ -784,6 +799,7 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
             tone_phase_ += step;
             if (tone_phase_ >= 2.0 * kPi) tone_phase_ -= 2.0 * kPi;
         }
+        has_tx_audio = true;
     } else {
         const uint32_t shm_avail = shm_.tx_buffered_frames();
         if (shm_avail > prev_tx_shm_avail_) {
@@ -838,21 +854,19 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
         if (effective_got < frames) {
             tick_tx_underruns = frames - effective_got;
         }
-        if (effective_got > 0) {
-            const uint16_t lim = std::min<uint16_t>(tx_channels, 64);
-            for (uint32_t f = 0; f < frames; ++f) {
-                const float* row = &tx_block_[static_cast<size_t>(f) * tx_channels];
-                for (uint16_t c = 0; c < lim; ++c) {
-                    const float s = row[c];
-                    if (s >= 0.99995f || s <= -0.99995f) ++tick_tx_clips;
-                    if (s > 0.0005f || s < -0.0005f) tx_sig_window_ |= (1ULL << c);
-                }
+        has_tx_audio = (effective_got > 0);
+    }
+    if (has_tx_audio) {
+        const uint16_t lim = std::min<uint16_t>(tx_channels, kMaxChannels);
+        for (uint32_t f = 0; f < frames; ++f) {
+            const float* row = &tx_block_[static_cast<size_t>(f) * tx_channels];
+            for (uint16_t c = 0; c < lim; ++c) {
+                const float a = std::fabs(row[c]);
+                if (a > tx_peak_window_[c]) tx_peak_window_[c] = a;
+                if (a >= 0.99995f) ++tick_tx_clips;
+                if (a > 0.0005f) tx_sig_window_ |= (1ULL << c);
             }
         }
-    }
-    if (test_tone_.load()) {
-        const uint16_t tch = std::min<uint16_t>(test_tone_channel_.load(), tx_channels - 1);
-        if (tch < 64) tx_sig_window_ |= (1ULL << tch);
     }
 
     if (tx_flows_.empty()) {
@@ -933,11 +947,13 @@ void Aes67Engine::rx_tick(uint32_t frames) {
         }
     }
 
-    const uint16_t rx_lim = std::min<uint16_t>(rx_channels, 64);
+    const uint16_t rx_lim = std::min<uint16_t>(rx_channels, kMaxChannels);
     for (uint32_t f = 0; f < frames; ++f) {
         const float* row = &rx_block_[static_cast<size_t>(f) * rx_channels];
         for (uint16_t c = 0; c < rx_lim; ++c) {
-            if (row[c] > 0.0005f || row[c] < -0.0005f) rx_sig_window_ |= (1ULL << c);
+            const float a = std::fabs(row[c]);
+            if (a > rx_peak_window_[c]) rx_peak_window_[c] = a;
+            if (a > 0.0005f) rx_sig_window_ |= (1ULL << c);
         }
     }
 
@@ -1017,6 +1033,14 @@ void Aes67Engine::rx_loop(RxRouteState* route) {
         stats_.rx_sequence_lost += lost;
         stats_.rx_clips += rx_clip_samples;
     }
+}
+
+uint8_t Aes67Engine::encode_meter_level(float peak) {
+    if (peak >= 0.9999f) return 255u;
+    if (peak < 0.001f) return 0u;
+    const double db = std::clamp(20.0 * std::log10(static_cast<double>(peak)), -60.0, 0.0);
+    const long code = std::lround(1.0 + ((db + 60.0) / 60.0) * 253.0);
+    return static_cast<uint8_t>(std::clamp<long>(code, 1L, 254L));
 }
 
 EngineStats Aes67Engine::stats() const {

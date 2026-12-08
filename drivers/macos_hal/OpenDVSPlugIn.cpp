@@ -45,6 +45,7 @@ struct State {
     std::atomic<bool> configPending{false};
     std::atomic<UInt32> negotiatedInCh{kDefaultChannels};
     std::atomic<UInt32> negotiatedOutCh{kDefaultChannels};
+    std::atomic<uint64_t> attachedSessionId{0};
     std::atomic<bool> rxPrimed{false};
     std::atomic<bool> watchRunning{false};
     std::thread watchThread;
@@ -86,11 +87,13 @@ void watcher_loop() {
         if (!probe.attach()) continue;
         const UInt32 curOut = probe.tx_channels() ? probe.tx_channels() : kDefaultChannels;
         const UInt32 curIn = probe.rx_channels() ? probe.rx_channels() : kDefaultChannels;
+        const uint64_t curSess = probe.session_id();
         probe.detach();
 
         const UInt32 lastOut = g.liveOutCh.load(std::memory_order_relaxed);
         const UInt32 lastIn = g.liveInCh.load(std::memory_order_relaxed);
-        if (curOut == lastOut && curIn == lastIn) continue;
+        const uint64_t lastSess = g.attachedSessionId.load(std::memory_order_relaxed);
+        if (curOut == lastOut && curIn == lastIn && (curSess == 0 || curSess == lastSess)) continue;
 
         if (g.host != nullptr && g.host->RequestDeviceConfigurationChange != nullptr) {
             g.pendingOutCh.store(curOut, std::memory_order_relaxed);
@@ -400,6 +403,7 @@ OSStatus STDMETHODCALLTYPE InitializeImpl(AudioServerPlugInDriverRef, AudioServe
     g.txScratch.assign(static_cast<size_t>(kMaxBufferFrames) * dvs::kMaxChannels, 0.0f);
     // The daemon may not be running yet; attach() failing just means silence until it is.
     g.shm.attach();
+    g.attachedSessionId.store(g.shm.session_id(), std::memory_order_relaxed);
     const UInt32 inCh = (g.shm.is_open() && g.shm.rx_channels()) ? g.shm.rx_channels() : kDefaultChannels;
     const UInt32 outCh = (g.shm.is_open() && g.shm.tx_channels()) ? g.shm.tx_channels() : kDefaultChannels;
     g.liveInCh.store(inCh, std::memory_order_relaxed);
@@ -437,6 +441,8 @@ OSStatus STDMETHODCALLTYPE PerformDeviceConfigurationChangeImpl(AudioServerPlugI
         g.negotiatedInCh.store(inCh, std::memory_order_relaxed);
         g.negotiatedOutCh.store(outCh, std::memory_order_relaxed);
         g.shm.attach();
+        g.attachedSessionId.store(g.shm.session_id(), std::memory_order_relaxed);
+        g.rxPrimed.store(false, std::memory_order_relaxed);
     }
     g.configPending.store(false, std::memory_order_release);
     return noErr;
@@ -535,6 +541,7 @@ OSStatus STDMETHODCALLTYPE StartIOImpl(AudioServerPlugInDriverRef, AudioObjectID
     if (g.ioClients.fetch_add(1) == 0) {
         // Re-attach on IO start so restarting the daemon never leaves us on an unlinked mmap.
         g.shm.attach();
+        g.attachedSessionId.store(g.shm.session_id(), std::memory_order_relaxed);
         g.rxPrimed.store(false, std::memory_order_relaxed);
         g.anchorSample = 0;
         g.anchorHost.store(mach_absolute_time(), std::memory_order_release);

@@ -59,6 +59,121 @@ struct TxGroupSpan: Identifiable, Hashable {
     let isPhantom: Bool
 }
 
+final class MeterModel: ObservableObject {
+    // 0 = silent, 1...254 = -60...0 dBFS, 255 = clip (from daemon @MTR lines at ~10 Hz).
+    @Published var tx: [UInt8] = []
+    @Published var rx: [UInt8] = []
+
+    func update(tx newTx: [UInt8], rx newRx: [UInt8]) {
+        tx = MeterModel.blend(tx, newTx)
+        rx = MeterModel.blend(rx, newRx)
+    }
+
+    func reset() {
+        tx = []
+        rx = []
+    }
+
+    static func blend(_ old: [UInt8], _ new: [UInt8]) -> [UInt8] {
+        guard old.count == new.count else { return new }
+        return zip(old, new).map { o, n in max(n, o > 14 ? o - 14 : 0) }
+    }
+
+    static func decode(_ hex: String, _ count: Int) -> [UInt8] {
+        let n = min(max(count, 0), 64)
+        let bytes = Array(hex.utf8)
+        var out = [UInt8](repeating: 0, count: n)
+        func nibble(_ c: UInt8) -> UInt8 {
+            switch c {
+            case 48...57: return c - 48
+            case 65...70: return c - 55
+            case 97...102: return c - 87
+            default: return 0
+            }
+        }
+        for i in 0..<n where i * 2 + 1 < bytes.count {
+            out[i] = (nibble(bytes[i * 2]) << 4) | nibble(bytes[i * 2 + 1])
+        }
+        return out
+    }
+}
+
+// Segmented peak meter: green below -18 dBFS, yellow to -6 dBFS, red above (solid red on clip).
+func drawMeterBar(_ ctx: GraphicsContext, _ rect: CGRect, _ code: UInt8) {
+    ctx.fill(Path(rect), with: .color(Color(white: 0.07)))
+    guard code > 0, rect.height > 0 else { return }
+    let len = rect.height
+    let fill = max(1, len * CGFloat(code) / 255.0)
+    let zones: [(CGFloat, CGFloat, Color)] = [
+        (0, 0.698, .green), (0.698, 0.897, .yellow), (0.897, 1.0, .red)
+    ]
+    for (a, b, color) in zones {
+        let lo = len * a
+        let hi = min(len * b, fill)
+        guard hi > lo else { continue }
+        let r = CGRect(x: rect.minX, y: rect.maxY - hi, width: rect.width, height: hi - lo)
+        ctx.fill(Path(r), with: .color(code >= 255 ? .red : color))
+    }
+}
+
+struct MeterRow: View {
+    let title: String
+    let levels: [UInt8]
+    let count: Int
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(title)
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .foregroundColor(.secondary)
+                .frame(width: 22, height: 30, alignment: .leading)
+            Canvas { ctx, size in
+                let n = max(levels.isEmpty ? count : levels.count, 1)
+                let cw = size.width / CGFloat(n)
+                let barH = size.height - 12
+                let step = cw >= 14 ? 1 : (cw >= 7 ? 4 : 8)
+                for c in 0..<n {
+                    let x = CGFloat(c) * cw
+                    let w = max(1, cw - (cw >= 4 ? 2 : 1))
+                    drawMeterBar(ctx, CGRect(x: x, y: 0, width: w, height: barH), c < levels.count ? levels[c] : 0)
+                    if c == 0 || (c + 1) % step == 0 {
+                        ctx.draw(Text("\(c + 1)").font(.system(size: 8, design: .monospaced)).foregroundColor(.secondary),
+                                 at: CGPoint(x: x + w / 2, y: barH + 6))
+                    }
+                }
+            }
+            .frame(height: 42)
+        }
+    }
+}
+
+struct LevelMetersView: View {
+    @ObservedObject var meters: MeterModel
+    let txCount: Int
+    let rxCount: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            MeterRow(title: "TX", levels: meters.tx, count: txCount)
+            MeterRow(title: "RX", levels: meters.rx, count: rxCount)
+        }
+        .padding(12)
+        .background(Color(red: 0.18, green: 0.19, blue: 0.20), in: RoundedRectangle(cornerRadius: 7))
+    }
+}
+
+struct MiniMeter: View {
+    @ObservedObject var meters: MeterModel
+    let index: Int
+
+    var body: some View {
+        Canvas { ctx, size in
+            drawMeterBar(ctx, CGRect(origin: .zero, size: size), index < meters.rx.count ? meters.rx[index] : 0)
+        }
+        .frame(width: 7, height: 16)
+    }
+}
+
 final class Daemon: ObservableObject {
     private enum Key {
         static let iface = "opendvs.iface"
@@ -103,6 +218,7 @@ final class Daemon: ObservableObject {
     @Published var txSigMask: UInt64 = 0
     @Published var rxSigMask: UInt64 = 0
     @Published var lateTicks: UInt64 = 0
+    let meters = MeterModel()
 
     private var process: Process?
     private var inputPipe: Pipe?
@@ -113,7 +229,7 @@ final class Daemon: ObservableObject {
     let binary: String
     static let appVersion: String =
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.4"
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.5"
 
     init() {
         binary = Daemon.locateBinary()
@@ -412,6 +528,12 @@ final class Daemon: ObservableObject {
                 rxSigMask = UInt64(f[2], radix: 16) ?? 0
                 lateTicks = UInt64(f[3]) ?? 0
             }
+        } else if line.hasPrefix("@MTR\t") {
+            let f = line.components(separatedBy: "\t")
+            if f.count >= 5 {
+                meters.update(tx: MeterModel.decode(f[3], Int(f[1]) ?? 0),
+                              rx: MeterModel.decode(f[4], Int(f[2]) ?? 0))
+            }
         }
     }
 
@@ -426,6 +548,7 @@ final class Daemon: ObservableObject {
         txSigMask = 0
         rxSigMask = 0
         lateTicks = 0
+        meters.reset()
         routes.removeAll()
         skipNotes.removeAll()
         status = "Stopped"
@@ -481,6 +604,7 @@ struct PanelView: View {
                     toneSection
                     flowsSection
                     clockSection
+                    levelsSection
                 }
                 .padding(22)
             }
@@ -673,6 +797,13 @@ struct PanelView: View {
                 .foregroundColor(.secondary)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var levelsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            label("LEVEL METERS  (TX = TO NETWORK \u{00B7} RX = FROM NETWORK)", icon: "chart.bar.fill")
+            LevelMetersView(meters: daemon.meters, txCount: daemon.txChannels, rxCount: daemon.rxChannels)
         }
     }
 
@@ -876,9 +1007,7 @@ struct RoutingMatrixView: View {
 
     private func rowLabel(row: Int, activePatch: MatrixPatch?, hasSig: Bool) -> some View {
         HStack(spacing: 6) {
-            Circle()
-                .fill(hasSig ? Color.green : Color.gray.opacity(0.35))
-                .frame(width: 7, height: 7)
+            MiniMeter(meters: daemon.meters, index: row)
             Text("RX \(row + 1)")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(hoverRow == row ? .white : .secondary)

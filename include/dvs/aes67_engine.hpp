@@ -9,6 +9,7 @@
 #include "dvs/wasapi_bridge.hpp"
 #include "dvs/wdm_bridge.hpp"
 
+#include <array>
 #include <atomic>
 #include <mutex>
 #include <string>
@@ -29,6 +30,10 @@ struct EngineStats {
     uint64_t rx_clips = 0;
     uint64_t tx_signal_mask = 0;
     uint64_t rx_signal_mask = 0;
+    uint16_t active_tx_channels = 0;
+    uint16_t active_rx_channels = 0;
+    std::array<float, kMaxChannels> tx_peaks{};
+    std::array<float, kMaxChannels> rx_peaks{};
     PtpStatus ptp;
 };
 
@@ -75,6 +80,9 @@ public:
     void reconcile_stream_metadata(const Aes67StreamInfo& stream);
 
     void set_test_tone(bool enabled, uint16_t channel = 0);
+
+    // Encodes a linear peak sample [0..1+] into 0..255 (-60..0 dBFS, 255 = clip).
+    static uint8_t encode_meter_level(float peak);
 
     EngineStats stats() const;
     std::vector<Aes67StreamInfo> discovered_streams() const;
@@ -154,6 +162,8 @@ private:
     uint32_t tx_shm_burst_frames_ = 0;
     uint64_t tx_sig_window_ = 0;
     uint64_t rx_sig_window_ = 0;
+    std::array<float, kMaxChannels> tx_peak_window_{};
+    std::array<float, kMaxChannels> rx_peak_window_{};
 };
 
 } // namespace dvs

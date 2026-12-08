@@ -191,6 +191,36 @@ void emit_control_snapshot(dvs::Aes67Engine& engine, std::mutex& out_mu, bool in
     std::fflush(stdout);
 }
 
+void emit_control_meters(const dvs::EngineStats& s, std::mutex& out_mu) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    const uint16_t tx_n = std::min<uint16_t>(s.active_tx_channels, dvs::kMaxChannels);
+    const uint16_t rx_n = std::min<uint16_t>(s.active_rx_channels, dvs::kMaxChannels);
+    std::string tx_hex, rx_hex;
+    tx_hex.reserve(static_cast<size_t>(tx_n) * 2);
+    rx_hex.reserve(static_cast<size_t>(rx_n) * 2);
+    for (uint16_t c = 0; c < tx_n; ++c) {
+        const uint8_t v = dvs::Aes67Engine::encode_meter_level(s.tx_peaks[c]);
+        tx_hex.push_back(kHex[(v >> 4) & 0xF]);
+        tx_hex.push_back(kHex[v & 0xF]);
+    }
+    for (uint16_t c = 0; c < rx_n; ++c) {
+        const uint8_t v = dvs::Aes67Engine::encode_meter_level(s.rx_peaks[c]);
+        rx_hex.push_back(kHex[(v >> 4) & 0xF]);
+        rx_hex.push_back(kHex[v & 0xF]);
+    }
+    std::lock_guard<std::mutex> lk(out_mu);
+    std::printf("@SIG\t%llx\t%llx\t%llu\n",
+                static_cast<unsigned long long>(s.tx_signal_mask),
+                static_cast<unsigned long long>(s.rx_signal_mask),
+                static_cast<unsigned long long>(s.late_ticks));
+    std::printf("@MTR\t%u\t%u\t%s\t%s\n",
+                static_cast<unsigned>(tx_n),
+                static_cast<unsigned>(rx_n),
+                tx_hex.c_str(),
+                rx_hex.c_str());
+    std::fflush(stdout);
+}
+
 int cmd_interfaces() {
     const auto ifaces = dvs::NetSocket::list_interfaces();
     bool any = false;
@@ -451,8 +481,18 @@ int cmd_run(int argc, char** argv) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(run_secs);
     size_t printed_routes = rx_routes.size();
     size_t printed_notes = 0;
+    int sub_tick = 0;
+    const int sub_interval_ms = control_mode ? 100 : 1000;
+    const int sub_per_sec = control_mode ? 10 : 1;
     while (!g_stop && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(std::chrono::seconds(1));
+        std::this_thread::sleep_for(std::chrono::milliseconds(sub_interval_ms));
+        ++sub_tick;
+        const auto s = engine.stats();
+        if (control_mode) {
+            emit_control_meters(s, out_mu);
+            if (sub_tick < sub_per_sec) continue;
+        }
+        sub_tick = 0;
         if (control_mode) {
             emit_control_snapshot(engine, out_mu, true);
         }
@@ -470,13 +510,6 @@ int cmd_run(int argc, char** argv) {
             std::printf("  RX skip: %s\n", notes[i].c_str());
         }
         printed_notes = std::max(printed_notes, notes.size());
-        const auto s = engine.stats();
-        if (control_mode) {
-            std::printf("@SIG\t%llx\t%llx\t%llu\n",
-                        static_cast<unsigned long long>(s.tx_signal_mask),
-                        static_cast<unsigned long long>(s.rx_signal_mask),
-                        static_cast<unsigned long long>(s.late_ticks));
-        }
         std::printf("tx=%llu pkt  rx=%llu pkt  lost=%llu  shm_under=%llu  tx_clip=%llu  rx_clip=%llu  ptp=%s off=%lldns\n",
                     static_cast<unsigned long long>(s.tx_packets),
                     static_cast<unsigned long long>(s.rx_packets),
