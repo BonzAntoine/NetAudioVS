@@ -50,6 +50,9 @@
 
 ## 3. macOS Installation
 
+> [!NOTE]
+> The build system targets Universal Binary (`x86_64` + `arm64`) by default, but **Apple Silicon Macs have not been tested yet** (all macOS testing so far was done on Intel macOS).
+
 1. Ensure Xcode Command Line Tools and CMake are installed.
 2. Build the core daemon, CoreAudio HAL driver, and macOS app:
    ```bash

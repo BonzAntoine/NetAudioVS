@@ -62,7 +62,7 @@ NetAudioVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP
 - **Flows:** Up to **16 flows** (max 8 channels per AES67 multicast flow for Brooklyn III compatibility).
 - **Clocking:** **PTPv2 (IEEE 1588-2008) Domain 0** Follower + optional Leader fallback.
 - **Platforms:**
-  - **macOS ≥ 12 (Monterey):** CoreAudio HAL `AudioServerPlugIn` (user-space `.driver`).
+  - **macOS ≥ 12 (Monterey):** CoreAudio HAL `AudioServerPlugIn` (user-space `.driver`, Universal Binary `x86_64;arm64`). *(Currently tested on Intel macOS only; **Apple Silicon has not been tested yet**.)*
   - **Windows 10:** ASIO (user-space `.dll`) and WDM/WaveRT (kernel-mode `.sys` via WDK).
 
 ---
