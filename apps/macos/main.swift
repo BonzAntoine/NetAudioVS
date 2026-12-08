@@ -229,7 +229,7 @@ final class Daemon: ObservableObject {
         }
     }
     @Published var ptpLeader = false { didSet { save(ptpLeader, Key.ptpLeader) } }
-    @Published var deviceName = "OpenDVS-Church" { didSet { save(deviceName, Key.deviceName) } }
+    @Published var deviceName = "OpenDVS" { didSet { save(deviceName, Key.deviceName) } }
 
     @Published var running = false
     @Published var status = "Idle"
@@ -252,7 +252,7 @@ final class Daemon: ObservableObject {
     let binary: String
     static let appVersion: String =
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.8"
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.9"
 
     init() {
         binary = Daemon.locateBinary()
@@ -277,7 +277,9 @@ final class Daemon: ObservableObject {
         if defaults.object(forKey: Key.toneChannel) != nil { toneChannel = max(1, defaults.integer(forKey: Key.toneChannel)) }
         if defaults.object(forKey: Key.rxFollow) != nil { rxFollow = defaults.bool(forKey: Key.rxFollow) }
         if defaults.object(forKey: Key.ptpLeader) != nil { ptpLeader = defaults.bool(forKey: Key.ptpLeader) }
-        if let name = defaults.string(forKey: Key.deviceName), !name.isEmpty { deviceName = name }
+        if let name = defaults.string(forKey: Key.deviceName), !name.isEmpty {
+            deviceName = (name == "OpenDVS-Church") ? "OpenDVS" : name
+        }
         if let data = defaults.data(forKey: Key.rxPatches),
            let decoded = try? JSONDecoder().decode([MatrixPatch].self, from: data) {
             rxPatches = decoded
@@ -676,7 +678,7 @@ struct PanelView: View {
             HStack {
                 Text("Device name").foregroundColor(.secondary)
                 Spacer()
-                TextField("OpenDVS-Church", text: $daemon.deviceName)
+                TextField("OpenDVS", text: $daemon.deviceName)
                     .multilineTextAlignment(.trailing)
                     .frame(maxWidth: 260)
                     .disabled(daemon.running)

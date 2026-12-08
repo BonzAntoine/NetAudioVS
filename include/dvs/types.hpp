@@ -7,7 +7,7 @@
 
 namespace dvs {
 
-inline constexpr const char* kVersionString = "0.3.8";
+inline constexpr const char* kVersionString = "0.3.9";
 
 // Basic DVS feature constants (AES67 compatible)
 inline constexpr uint32_t kMaxChannels = 64;
@@ -109,7 +109,7 @@ struct RxPatchEntry {
 };
 
 struct EngineConfig {
-    std::string device_name = "OpenDVS-Church";
+    std::string device_name = "OpenDVS";
     std::string bind_interface_ip = "0.0.0.0";
     uint32_t sample_rate = 48000;
     uint16_t tx_channels = 16; // Virtual soundcard outputs (to network)

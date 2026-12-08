@@ -2,6 +2,13 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
+## [0.3.9] - 2026-12-08
+
+### Changed
+- **Default Device Name Cleanup (`include/dvs/types.hpp`, `apps/macos/main.swift`, `apps/windows/main.cpp`, `docs/PROTOCOL_AES67.md`):**
+  - Replaced all `OpenDVS-Church` default device-name references, UI placeholders, and SDP examples with `OpenDVS`, and added automatic migration from legacy saved configs (`UserDefaults` on macOS and `.ini` on Windows) so existing installations switch to `OpenDVS` cleanly.
+  - Bumped version metadata to `0.3.9`.
+
 ## [0.3.8] - 2026-12-08
 
 ### Fixed

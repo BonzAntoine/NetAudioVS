@@ -43,7 +43,7 @@ Native Dante devices use PTPv1 among themselves, but when **AES67 Mode** is enab
 ```sdp
 v=0
 o=- 1000 0 IN IP4 192.168.10.50
-s=OpenDVS-Church : OpenDVS-TX-1
+s=OpenDVS : OpenDVS-TX-1
 i=8 channels: Ch 1, Ch 2, Ch 3, Ch 4, Ch 5, Ch 6, Ch 7, Ch 8
 c=IN IP4 239.69.10.1/32
 t=0 0

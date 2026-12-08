@@ -152,7 +152,7 @@ int mtxHoverCol = -1, mtxHoverRow = -1;
 struct WasapiChoice { bool enabled = false; bool loopback = false; std::string id; };
 struct SavedConfig {
     std::string iface_ip;
-    std::wstring device_name = L"OpenDVS-Church";
+    std::wstring device_name = L"OpenDVS";
     std::wstring tx = L"16";
     std::wstring rx = L"16";
     int latency_idx = 0;
@@ -396,7 +396,8 @@ void ini_set(const std::wstring& path, const wchar_t* key, const std::wstring& v
 void load_config() {
     std::wstring p = config_path();
     savedCfg.iface_ip = narrow(ini_get(p, L"InterfaceIp", L""));
-    savedCfg.device_name = ini_get(p, L"DeviceName", L"OpenDVS-Church");
+    savedCfg.device_name = ini_get(p, L"DeviceName", L"OpenDVS");
+    if (savedCfg.device_name == L"OpenDVS-Church") savedCfg.device_name = L"OpenDVS";
     savedCfg.tx = ini_get(p, L"TxChannels", L"16");
     savedCfg.rx = ini_get(p, L"RxChannels", L"16");
     savedCfg.latency_idx = ini_get_int(p, L"LatencyIndex", 0);
