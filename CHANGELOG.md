@@ -2,6 +2,13 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
+## [0.3.10] - 2026-12-08
+
+### Fixed
+- **Windows Routing Matrix Toolbar Button Overlap (`apps/windows/main.cpp`):**
+  - Replaced the three child `BS_OWNERDRAW` toolbar buttons (`Auto-follow: ON`, `1:1 All`, `Clear All`) with double-buffered canvas-painted buttons (`draw_toolbar_pill` + `matrix_toolbar_rects`) and `WM_LBUTTONDOWN` hit-testing, eliminating Win32 child-button overlap and clipping on resize.
+  - Bumped version metadata to `0.3.10`.
+
 ## [0.3.9] - 2026-12-08
 
 ### Changed

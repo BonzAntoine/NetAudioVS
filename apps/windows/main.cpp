@@ -20,7 +20,6 @@ namespace {
 constexpr int IFACE = 1001, TX = 1002, RX = 1003, LAT = 1004, TONE = 1005, FOLLOW = 1006;
 constexpr int START = 1007, STOP = 1008, REFRESH = 1009, WASAPI_IN = 1011, WASAPI_OUT = 1012;
 constexpr int NAME = 1013, TONE_CH = 1014, PTP_LEADER = 1015;
-constexpr int MTX_1TO1 = 2001, MTX_CLEAR = 2002, MTX_FOLLOW = 2003;
 constexpr int ID_FLOW_VAL = 1120, ID_PTP_BADGE = 1121, ID_TELEM = 1122, ID_HDR_STATUS = 1123;
 constexpr UINT WM_LOG = WM_APP + 1, WM_EXIT = WM_APP + 2, WM_MATRIX_SYNC = WM_APP + 3, WM_METER = WM_APP + 4;
 constexpr int ID_LEVELS_HDR = 1117, ID_MTX_HDR = 1118;
@@ -56,7 +55,6 @@ HWND ifaceBox = nullptr, refreshBtn = nullptr, nameEdit = nullptr, chModeBox = n
 constexpr int kChPresets[] = {2, 4, 8, 16, 32, 64};
 HWND latBox = nullptr, toneBtn = nullptr, toneChEdit = nullptr, followBtn = nullptr, ptpLeaderBtn = nullptr;
 HWND wasapiInBox = nullptr, wasapiOutBox = nullptr, startBtn = nullptr, stopBtn = nullptr;
-HWND mtx1to1Btn = nullptr, mtxClearBtn = nullptr, mtxFollowBtn = nullptr;
 HWND flowValLbl = nullptr, ptpBadgeLbl = nullptr, telemLbl = nullptr;
 
 HFONT fTitle = nullptr, fSection = nullptr, fBody = nullptr, fCaption = nullptr, fMono = nullptr, fBold = nullptr;
@@ -1515,6 +1513,22 @@ void draw_check_circle(HDC hdc, int cx, int cy, COLORREF col) {
     DeleteObject(ck);
 }
 
+void matrix_toolbar_rects(int w, RECT& followRc, RECT& allRc, RECT& clearRc) {
+    constexpr int clearW = 82, allW = 76, followW = 136, gap = 8, margin = 10;
+    clearRc = RECT{w - margin - clearW, 10, w - margin, 38};
+    allRc = RECT{clearRc.left - gap - allW, 10, clearRc.left - gap, 38};
+    followRc = RECT{allRc.left - gap - followW, 10, allRc.left - gap, 38};
+}
+
+void draw_toolbar_pill(HDC hdc, const RECT& rc, COLORREF fill, COLORREF border, const wchar_t* text) {
+    draw_round_rect(hdc, rc, 8, fill, border);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, kColText);
+    HGDIOBJ of = SelectObject(hdc, fBold);
+    DrawTextW(hdc, text, -1, const_cast<RECT*>(&rc), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(hdc, of);
+}
+
 void paint_matrix(HWND hwnd) {
     PAINTSTRUCT ps{};
     HDC hdc = BeginPaint(hwnd, &ps);
@@ -1539,6 +1553,9 @@ void paint_matrix(HWND hwnd) {
     MoveToEx(mem, 0, kMtxToolH - 1, nullptr);
     LineTo(mem, w, kMtxToolH - 1);
 
+    RECT followRc{}, allRc{}, clearRc{};
+    matrix_toolbar_rects(w, followRc, allRc, clearRc);
+
     SetBkMode(mem, TRANSPARENT);
     HGDIOBJ oldF = SelectObject(mem, fBold);
     SetTextColor(mem, kColText);
@@ -1548,9 +1565,16 @@ void paint_matrix(HWND hwnd) {
         std::to_wstring(mtxCols.size()) + L" TX)  \u00B7  " +
         std::to_wstring(rxCount) + L" RX  \u00B7  " +
         std::to_wstring(savedPatches.size()) + L" patched";
-    RECT sumRc{16, 8, std::max(200, w - 336), 40};
+    RECT sumRc{14, 8, std::max(14, static_cast<int>(followRc.left) - 10), 40};
     DrawTextW(mem, summary.c_str(), -1, &sumRc,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+    draw_toolbar_pill(mem, followRc,
+                      optFollow ? RGB(36, 132, 68) : kColInput,
+                      optFollow ? RGB(46, 194, 88) : kColBorder,
+                      optFollow ? L"Auto-follow: ON" : L"Auto-follow: OFF");
+    draw_toolbar_pill(mem, allRc, kColAccent, kColAccent, L"1:1 All");
+    draw_toolbar_pill(mem, clearRc, kColInput, kColBorder, L"Clear All");
 
     const int gridX0 = kMtxLeftW;
     const int gridY0 = kMtxToolH + kMtxTopH;
@@ -1774,67 +1798,18 @@ LRESULT CALLBACK matrix_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CREATE:
         matrixWin = hwnd;
         enable_dark_theme_apis(hwnd);
-        mtx1to1Btn = CreateWindowExW(0, WC_BUTTON, L"1:1 All", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-                                     0, 0, 78, 28, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(MTX_1TO1)), GetModuleHandleW(nullptr), nullptr);
-        mtxClearBtn = CreateWindowExW(0, WC_BUTTON, L"Clear All", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-                                      0, 0, 82, 28, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(MTX_CLEAR)), GetModuleHandleW(nullptr), nullptr);
-        mtxFollowBtn = CreateWindowExW(0, WC_BUTTON, L"Auto", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-                                       0, 0, 134, 28, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(MTX_FOLLOW)), GetModuleHandleW(nullptr), nullptr);
-        for (HWND b : {mtx1to1Btn, mtxClearBtn, mtxFollowBtn}) SendMessageW(b, WM_SETFONT, reinterpret_cast<WPARAM>(fBold), TRUE);
         rebuild_matrix_columns();
         sync_matrix_scrollbars();
         return 0;
-    case WM_SIZE: {
-        const int w = LOWORD(lp);
-        MoveWindow(mtxFollowBtn, std::max(180, w - 284), 10, 120, 28, TRUE);
-        MoveWindow(mtx1to1Btn, std::max(306, w - 158), 10, 72, 28, TRUE);
-        MoveWindow(mtxClearBtn, std::max(384, w - 80), 10, 72, 28, TRUE);
+    case WM_SIZE:
         sync_matrix_scrollbars();
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
-    }
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:
         paint_matrix(hwnd);
         return 0;
-    case WM_DRAWITEM: {
-        const auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
-        if (!dis) return FALSE;
-        if (dis->CtlID == MTX_1TO1) {
-            draw_button(dis, kColPanel, kColAccent, kColAccent, L"1:1 All");
-            return TRUE;
-        }
-        if (dis->CtlID == MTX_CLEAR) {
-            draw_button(dis, kColPanel, kColInput, kColBorder, L"Clear All");
-            return TRUE;
-        }
-        if (dis->CtlID == MTX_FOLLOW) {
-            draw_button(dis, kColPanel, optFollow ? RGB(36, 132, 68) : kColInput,
-                        optFollow ? RGB(46, 194, 88) : kColBorder,
-                        optFollow ? L"Auto-follow: ON" : L"Auto-follow: OFF");
-            return TRUE;
-        }
-        return FALSE;
-    }
-    case WM_COMMAND: {
-        const int id = LOWORD(wp);
-        if (id == MTX_1TO1) {
-            patch_all_1to1();
-            rebuild_matrix_columns();
-            InvalidateRect(hwnd, nullptr, FALSE);
-        } else if (id == MTX_CLEAR) {
-            patch_clear_all();
-            rebuild_matrix_columns();
-            InvalidateRect(hwnd, nullptr, FALSE);
-        } else if (id == MTX_FOLLOW) {
-            optFollow = !optFollow;
-            if (followBtn) InvalidateRect(followBtn, nullptr, TRUE);
-            if (mtxFollowBtn) InvalidateRect(mtxFollowBtn, nullptr, TRUE);
-            if (isRunning) send_daemon_cmd(optFollow ? "RX_FOLLOW\t1" : "RX_FOLLOW\t0");
-        }
-        return 0;
-    }
     case WM_HSCROLL:
     case WM_VSCROLL: {
         const bool isH = (msg == WM_HSCROLL);
@@ -1878,6 +1853,28 @@ LRESULT CALLBACK matrix_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         const int gridY1 = std::max(kMtxToolH + kMtxTopH, static_cast<int>(cl.bottom) - kMtxBotH);
         const int mx = static_cast<int>(static_cast<short>(LOWORD(lp)));
         const int my = static_cast<int>(static_cast<short>(HIWORD(lp)));
+        // Check click on toolbar buttons (Auto-follow / 1:1 All / Clear All)
+        if (my >= 0 && my < kMtxToolH) {
+            const int w = static_cast<int>(cl.right - cl.left);
+            RECT followRc{}, allRc{}, clearRc{};
+            matrix_toolbar_rects(w, followRc, allRc, clearRc);
+            POINT pt{mx, my};
+            if (PtInRect(&followRc, pt)) {
+                optFollow = !optFollow;
+                if (followBtn) InvalidateRect(followBtn, nullptr, TRUE);
+                if (isRunning) send_daemon_cmd(optFollow ? "RX_FOLLOW\t1" : "RX_FOLLOW\t0");
+                InvalidateRect(hwnd, nullptr, FALSE);
+            } else if (PtInRect(&allRc, pt)) {
+                patch_all_1to1();
+                rebuild_matrix_columns();
+                InvalidateRect(hwnd, nullptr, FALSE);
+            } else if (PtInRect(&clearRc, pt)) {
+                patch_clear_all();
+                rebuild_matrix_columns();
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
         int newC = -1, newR = -1;
         if (mx >= kMtxLeftW && my >= kMtxToolH + kMtxTopH && my < gridY1) {
             newC = matrix_hit_col(mx - kMtxLeftW + mtxScrollX);
@@ -1907,6 +1904,28 @@ LRESULT CALLBACK matrix_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         const int gridY1 = std::max(kMtxToolH + kMtxTopH, static_cast<int>(cl.bottom) - kMtxBotH);
         const int mx = static_cast<int>(static_cast<short>(LOWORD(lp)));
         const int my = static_cast<int>(static_cast<short>(HIWORD(lp)));
+        // Check click on toolbar buttons (Auto-follow / 1:1 All / Clear All)
+        if (my >= 0 && my < kMtxToolH) {
+            const int w = static_cast<int>(cl.right - cl.left);
+            RECT followRc{}, allRc{}, clearRc{};
+            matrix_toolbar_rects(w, followRc, allRc, clearRc);
+            POINT pt{mx, my};
+            if (PtInRect(&followRc, pt)) {
+                optFollow = !optFollow;
+                if (followBtn) InvalidateRect(followBtn, nullptr, TRUE);
+                if (isRunning) send_daemon_cmd(optFollow ? "RX_FOLLOW\t1" : "RX_FOLLOW\t0");
+                InvalidateRect(hwnd, nullptr, FALSE);
+            } else if (PtInRect(&allRc, pt)) {
+                patch_all_1to1();
+                rebuild_matrix_columns();
+                InvalidateRect(hwnd, nullptr, FALSE);
+            } else if (PtInRect(&clearRc, pt)) {
+                patch_clear_all();
+                rebuild_matrix_columns();
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
         // Check click on a group banner [1:1] button
         if (mx >= kMtxLeftW && my >= kMtxToolH && my < kMtxToolH + 40) {
             const int rx = mx - kMtxLeftW + mtxScrollX;
@@ -1947,9 +1966,6 @@ LRESULT CALLBACK matrix_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_DESTROY:
         matrixWin = nullptr;
-        mtx1to1Btn = nullptr;
-        mtxClearBtn = nullptr;
-        mtxFollowBtn = nullptr;
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
@@ -2144,7 +2160,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         } else if (id == FOLLOW) {
             optFollow = !optFollow;
             InvalidateRect(followBtn, nullptr, FALSE);
-            if (mtxFollowBtn) InvalidateRect(mtxFollowBtn, nullptr, TRUE);
+            if (matrixWin) InvalidateRect(matrixWin, nullptr, FALSE);
             if (isRunning) send_daemon_cmd(optFollow ? "RX_FOLLOW\t1" : "RX_FOLLOW\t0");
         } else if (id == PTP_LEADER) {
             optPtpLeader = !optPtpLeader;
