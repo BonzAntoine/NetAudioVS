@@ -53,3 +53,22 @@ Dokumen ini mencatat daftar pekerjaan / rencana PR (*Pull Request* / tugas lanju
   2. `[x]` **Auto-reattach `session_id` di Driver ASIO Windows** *(Selesai di `v0.3.11`, `6381f7c`)*: Menyamakan mekanisme `session_id` yang sudah ada di CoreAudio macOS agar DAW Windows tetap aman jika daemon di-Stop/Start (`drivers/windows/asio/NetAudioVSAsioDriver.cpp`).
   3. `[x]` **Label Nama Channel SDP di Routing Matrix** *(Selesai di `v0.3.12`)*: Menampilkan label `i=` dari SDP di kolom TX Routing Matrix (bukan hanya nomor `1..8`) (`apps/windows/main.cpp`, `apps/macos/main.swift`).
   4. `[x]` **Info PTP Grandmaster ID & Timeout SAP Lebih Cepat** *(Selesai di `v0.3.12`)*: Menampilkan ID clock Grandmaster di **CLOCK & STATUS** serta mempercepat deteksi stream offline menjadi 30 detik (`src/core/sap_sdp.cpp`).
+
+---
+
+## PR #4 — Soak Test `64×64`, Verifikasi Hardware & Stabilitas Produksi
+- **Status:** `[ ]` Backlog Verifikasi & QA
+- **Daftar Item:**
+  1. `[ ]` **Soak Test `64×64` Multitrack Recording (30–60 menit):**
+     - Jalankan mode **`64×64`** (8 TX flow + 8 RX flow = `16.000 pkt/detik`) dengan seluruh 64 channel aktif dan lakukan multitrack recording 64 track di DAW pada latency **`4 ms`**, **`6 ms`**, dan **`10 ms`**.
+     - Pastikan `lost=0`, `shm_under` tidak naik saat playback/recording aktif, `off=` PTP tetap konsisten, dan hasil rekaman bebas *click/pop*. *(Catatan: tes `8×8` hanya menguji 1/8 beban flow/paket sehingga belum cukup mewakili `64×64`.)*
+  2. `[ ]` **Verifikasi Aliran Balik `Mixer → Komputer` (DN32-DANTE AES67 Multicast Flow) & `macOS ↔ M32`:**
+     - Buat **AES67 Multicast Flow** (max 8 ch/flow) pada `DN32-DANTE` di Dante Controller, lalu verifikasi stream muncul di Routing Matrix dan masuk bersih ke Windows & macOS.
+     - Pastikan **PTP Leader fallback = OFF** di seluruh komputer saat terhubung ke mixer Dante.
+  3. `[ ]` **Uji Recovery / Hot-plug LAN & Stop/Start Engine:**
+     - Uji cabut-colok kabel Ethernet dan **Stop → Start** engine saat DAW masih terbuka/aktif untuk memastikan driver ASIO (`NetAudioVS_ASIO.dll`) dan CoreAudio HAL (`NetAudioVS.driver`) pulih otomatis tanpa *hang*.
+  4. `[ ]` **Verifikasi Hardware Apple Silicon (`arm64`):**
+     - Uji compile/install & runtime `NetAudioVS.driver` + `NetAudioVS.app` pada Mac Apple Silicon (M-series), termasuk verifikasi *ad-hoc code signing* untuk `coreaudiod`.
+  5. `[ ]` **Checklist Tuning OS / NIC & GitHub Release `v0.4.0`:**
+     - Dokumentasikan/terapkan checklist produksi (matikan **Sleep**, **EEE / Green Ethernet**, dan **Wi-Fi** saat live; pastikan rule **Windows Firewall** aktif).
+     - Publikasikan **GitHub Release `v0.4.0`** dengan lampiran `dist/NetAudioVS-Setup.exe`.
