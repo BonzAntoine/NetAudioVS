@@ -1,6 +1,6 @@
 # macOS ↔ Windows Auto-Sync Guide via GitHub
 
-This guide sets up the **safest and cleanest workflow** for developing NetAudioVS across **macOS** and **Windows** via GitHub (`BonzAntoine/netaudiovs`):
+This guide sets up the **safest and cleanest workflow** for developing NetAudioVS across **macOS** and **Windows** via GitHub (`BonzAntoine/NetAudioVS`):
 - **Background Auto-Pull:** Every 1 minute, both machines automatically pull updates from GitHub using `git pull --rebase --autostash` (safe even with uncommitted local edits, and automatically pauses on conflicts so files are never overwritten).
 - **1-Command Push:** When finished editing on Mac or Windows, simply run `sync` to pull the latest changes + commit + push, keeping GitHub history clean. *(An `install-auto-sync` option is also available for full two-way background sync without manually running push.)*
 - **Line Ending & File Permission Protection:** [.gitattributes](../.gitattributes) keeps `.sh` scripts in `LF` and Windows files (`.cmd`, `.ps1`, `.inf`, `.vcxproj`) in `CRLF`, while `core.fileMode false` on Windows prevents Windows from stripping macOS executable permissions.
