@@ -333,13 +333,13 @@ void SapSdpManager::send_announcements(bool deletion) {
 void SapSdpManager::announce_loop() {
     while (running_) {
         send_announcements(false);
-        // Prune stale streams (> 90 seconds without SAP refresh)
+        // Prune stale streams (> 30 seconds without SAP refresh = ~3 missed 10s announcements)
         uint64_t now = steady_clock_ms();
         std::vector<Aes67StreamInfo> expired;
         {
             std::lock_guard<std::mutex> lk(mu_);
             for (auto it = remote_streams_.begin(); it != remote_streams_.end();) {
-                if (now - it->second.last_seen_ms > 90000ULL) {
+                if (now - it->second.last_seen_ms > 30000ULL) {
                     expired.push_back(it->second);
                     it = remote_streams_.erase(it);
                 } else {

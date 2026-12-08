@@ -51,5 +51,5 @@ Dokumen ini mencatat daftar pekerjaan / rencana PR (*Pull Request* / tugas lanju
 - **Daftar Item:**
   1. `[ ]` **Kompensasi *Clock Drift* (ASRC / micro-resampling):** Menjaga kestabilan ring buffer untuk sesi live 1–3+ jam ketika clock lokal sedikit berbeda ppm dari PTPv2 Grandmaster Dante (`src/core/aes67_engine.cpp`, `src/core/wasapi_bridge.cpp`).
   2. `[x]` **Auto-reattach `session_id` di Driver ASIO Windows** *(Selesai di `v0.3.11`, `6381f7c`)*: Menyamakan mekanisme `session_id` yang sudah ada di CoreAudio macOS agar DAW Windows tetap aman jika daemon di-Stop/Start (`drivers/windows/asio/OpenDvsAsioDriver.cpp`).
-  3. `[ ]` **Label Nama Channel SDP di Routing Matrix:** Menampilkan label `i=` dari SDP di kolom TX Routing Matrix (bukan hanya nomor `1..8`) (`apps/windows/main.cpp`, `apps/macos/main.swift`).
-  4. `[ ]` **Info PTP Grandmaster ID & Timeout SAP Lebih Cepat:** Menampilkan ID clock Grandmaster di **CLOCK & STATUS** serta mempercepat deteksi stream offline di bawah 90 detik (`src/core/sap_sdp.cpp`).
+  3. `[x]` **Label Nama Channel SDP di Routing Matrix** *(Selesai di `v0.3.12`)*: Menampilkan label `i=` dari SDP di kolom TX Routing Matrix (bukan hanya nomor `1..8`) (`apps/windows/main.cpp`, `apps/macos/main.swift`).
+  4. `[x]` **Info PTP Grandmaster ID & Timeout SAP Lebih Cepat** *(Selesai di `v0.3.12`)*: Menampilkan ID clock Grandmaster di **CLOCK & STATUS** serta mempercepat deteksi stream offline menjadi 30 detik (`src/core/sap_sdp.cpp`).

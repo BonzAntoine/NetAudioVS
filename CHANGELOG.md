@@ -2,6 +2,19 @@
 
 All notable changes to the **OpenDVS** project are documented in this file.
 
+## [0.3.12] - 2026-12-08
+
+### Added
+- **SDP Channel Labels in Routing Matrix (`apps/windows/main.cpp`, `apps/macos/main.swift`):**
+  - Displayed parsed SDP channel labels (`i=`) in the Routing Matrix hover status bar (`TX Ch 1 (Label)`) and in wide (`>= 54 px`) channel column headers on both Windows and macOS.
+- **PTP Grandmaster ID Display (`src/cli/main.cpp`, `apps/windows/main.cpp`, `apps/macos/main.swift`):**
+  - Included the active PTPv2 Grandmaster Clock ID in `--control` `@SIG` telemetry and displayed it beside `LOCKED` / `LEADER` in the **CLOCK & STATUS** badge.
+
+### Changed
+- **Faster SAP Stale Stream Pruning (`src/core/sap_sdp.cpp`):**
+  - Reduced the stale SAP stream expiry window from `90 s` to `30 s` (~3 missed 10 s announcements) so disconnected transmitters clear faster from the Routing Matrix.
+  - Bumped version metadata to `0.3.12`.
+
 ## [0.3.11] - 2026-12-08
 
 ### Fixed

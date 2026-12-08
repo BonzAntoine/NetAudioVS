@@ -42,6 +42,7 @@ struct TxColItem: Identifiable, Hashable {
     let rtpPort: Int
     let streamChannels: Int
     let ch: Int
+    let label: String
     let sampleRate: Int
     let bitDepth: Int
     let isPhantom: Bool
@@ -234,6 +235,7 @@ final class Daemon: ObservableObject {
     @Published var running = false
     @Published var status = "Idle"
     @Published var ptp = "free"
+    @Published var ptpGrandmaster = ""
 
     @Published var routes: [String] = []
     @Published var skipNotes: [String] = []
@@ -252,7 +254,7 @@ final class Daemon: ObservableObject {
     let binary: String
     static let appVersion: String =
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.11"
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.3.12"
 
     init() {
         binary = Daemon.locateBinary()
@@ -445,6 +447,7 @@ final class Daemon: ObservableObject {
             let cols = (0..<max(s.channels, 1)).map { ch in
                 TxColItem(id: "\(key)#\(ch)", groupTitle: title, multicastIp: s.multicastIp,
                           rtpPort: s.rtpPort, streamChannels: s.channels, ch: ch,
+                          label: ch < s.labels.count ? s.labels[ch] : "",
                           sampleRate: s.sampleRate, bitDepth: s.bitDepth, isPhantom: false)
             }
             groups.append(TxGroupSpan(id: key, title: title, multicastIp: s.multicastIp,
@@ -459,6 +462,7 @@ final class Daemon: ObservableObject {
                 let cols = (0..<max(p.streamChannels, 1)).map { ch in
                     TxColItem(id: "\(key)#\(ch)", groupTitle: title, multicastIp: p.multicastIp,
                               rtpPort: p.rtpPort, streamChannels: p.streamChannels, ch: ch,
+                              label: "",
                               sampleRate: p.sampleRate, bitDepth: p.bitDepth, isPhantom: true)
                 }
                 groups.append(TxGroupSpan(id: key, title: title, multicastIp: p.multicastIp,
@@ -535,6 +539,7 @@ final class Daemon: ObservableObject {
                 txSigMask = UInt64(f[1], radix: 16) ?? 0
                 rxSigMask = UInt64(f[2], radix: 16) ?? 0
                 lateTicks = UInt64(f[3]) ?? 0
+                if f.count >= 5 { ptpGrandmaster = f[4] }
             }
         } else if line.hasPrefix("@MTR\t") {
             let f = line.components(separatedBy: "\t")
@@ -553,6 +558,7 @@ final class Daemon: ObservableObject {
         process = nil
         running = false
         ptp = "free"
+        ptpGrandmaster = ""
         txSigMask = 0
         rxSigMask = 0
         lateTicks = 0
@@ -803,7 +809,9 @@ struct PanelView: View {
             box {
                 Text("PTPv2 (IEEE 1588-2008)")
                 Spacer()
-                Text(daemon.ptp.uppercased())
+                Text(daemon.ptpGrandmaster.isEmpty || daemon.ptp.uppercased() == "FREE"
+                     ? daemon.ptp.uppercased()
+                     : "\(daemon.ptp.uppercased()) \u{00B7} \(daemon.ptpGrandmaster)")
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundColor(ptpColor(daemon.ptp))
             }
@@ -925,7 +933,8 @@ struct RoutingMatrixView: View {
         HStack {
             if let cid = hoverCol, let hc = cols.first(where: { $0.id == cid }) {
                 let rowInfo = hoverRow.map { "  ->  RX \($0 + 1)" } ?? ""
-                Text("\(hc.groupTitle)  \u{00B7}  TX Ch \(hc.ch + 1) (\(hc.multicastIp):\(hc.rtpPort))\(rowInfo)")
+                let lblInfo = hc.label.isEmpty ? "" : " (\(hc.label))"
+                Text("\(hc.groupTitle)  \u{00B7}  TX Ch \(hc.ch + 1)\(lblInfo) (\(hc.multicastIp):\(hc.rtpPort))\(rowInfo)")
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
@@ -993,8 +1002,10 @@ struct RoutingMatrixView: View {
 
             HStack(spacing: 0) {
                 ForEach(grp.cols) { col in
-                    Text("\(col.ch + 1)")
+                    let colText = (cw >= 54 && !col.label.isEmpty) ? col.label : "\(col.ch + 1)"
+                    Text(colText)
                         .font(.system(size: 10, design: .monospaced))
+                        .lineLimit(1)
                         .foregroundColor(hoverCol == col.id ? .white : .secondary)
                         .frame(width: cw, height: 26)
                         .background(hoverCol == col.id ? Color.white.opacity(0.08) : panel)

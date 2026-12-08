@@ -97,6 +97,7 @@ struct MatrixPatch {
 struct TxColItem {
     std::string group_key;
     std::string group_title;
+    std::string label;
     std::string mcast_ip;
     uint16_t port = 5004;
     uint16_t stream_ch = 8;
@@ -129,6 +130,7 @@ bool hasStagedPatches = false;
 uint64_t stagedTxSig = 0;
 uint64_t stagedRxSig = 0;
 uint64_t stagedLateTicks = 0;
+std::string stagedPtpGm;
 std::vector<uint8_t> stagedTxLvl;
 std::vector<uint8_t> stagedRxLvl;
 
@@ -144,6 +146,7 @@ std::vector<TxGroupSpan> mtxGroups;
 uint64_t liveTxSigMask = 0;
 uint64_t liveRxSigMask = 0;
 uint64_t liveLateTicks = 0;
+std::string livePtpGm;
 int mtxScrollX = 0, mtxScrollY = 0;
 int mtxHoverCol = -1, mtxHoverRow = -1;
 
@@ -318,7 +321,8 @@ void rebuild_matrix_columns() {
 
     int curX = 0;
     auto append_group = [&](const std::string& title, const std::string& mcast, uint16_t port,
-                            uint16_t chs, uint32_t rate, uint16_t depth, bool phantom) {
+                            uint16_t chs, uint32_t rate, uint16_t depth,
+                            const std::vector<std::string>& labels, bool phantom) {
         const int count = std::max<int>(1, chs);
         const int colW = std::max(30, (216 + count - 1) / count);
         TxGroupSpan g;
@@ -337,6 +341,7 @@ void rebuild_matrix_columns() {
             TxColItem item;
             item.group_key = mcast + ":" + std::to_string(port);
             item.group_title = title;
+            item.label = (c < labels.size()) ? labels[c] : std::string{};
             item.mcast_ip = mcast;
             item.port = port;
             item.stream_ch = chs;
@@ -355,7 +360,7 @@ void rebuild_matrix_columns() {
     for (const auto& s : remoteStreams) {
         if (s.is_local) continue;
         append_group(s.session_name.empty() ? s.multicast_ip : s.session_name,
-                     s.multicast_ip, s.rtp_port, s.channels, s.sample_rate, s.bit_depth, false);
+                     s.multicast_ip, s.rtp_port, s.channels, s.sample_rate, s.bit_depth, s.labels, false);
     }
     for (const auto& p : savedPatches) {
         bool exists = false;
@@ -364,7 +369,7 @@ void rebuild_matrix_columns() {
         }
         if (!exists) {
             std::string title = p.src_device.empty() ? (p.mcast_ip + " (offline)") : (p.src_device + " (offline)");
-            append_group(title, p.mcast_ip, p.port, p.stream_ch, p.sample_rate, p.bit_depth, true);
+            append_group(title, p.mcast_ip, p.port, p.stream_ch, p.sample_rate, p.bit_depth, {}, true);
         }
     }
 }
@@ -508,6 +513,16 @@ void update_flow_label() {
     SetWindowTextW(flowValLbl, txt.c_str());
 }
 
+void update_ptp_badge() {
+    if (!ptpBadgeLbl) return;
+    std::wstring txt = ptpState;
+    if (!livePtpGm.empty() && (ptpState == L"LOCKED" || ptpState == L"LEADER")) {
+        txt += L" \u00B7 " + widen(livePtpGm);
+    }
+    SetWindowTextW(ptpBadgeLbl, txt.c_str());
+    InvalidateRect(ptpBadgeLbl, nullptr, TRUE);
+}
+
 void log_append(const std::wstring& s) {
     std::wstring trimmed = s;
     while (!trimmed.empty() && (trimmed.back() == L'\r' || trimmed.back() == L'\n')) trimmed.pop_back();
@@ -524,10 +539,7 @@ void log_append(const std::wstring& s) {
         for (auto& ch : st) ch = static_cast<wchar_t>(towupper(ch));
         if (!st.empty() && st != ptpState) {
             ptpState = st;
-            if (ptpBadgeLbl) {
-                SetWindowTextW(ptpBadgeLbl, ptpState.c_str());
-                InvalidateRect(ptpBadgeLbl, nullptr, TRUE);
-            }
+            update_ptp_badge();
         }
     }
 }
@@ -541,10 +553,8 @@ void set_running(bool on) {
     EnableWindow(stopBtn, on);
     if (!on) {
         ptpState = L"FREE";
-        if (ptpBadgeLbl) {
-            SetWindowTextW(ptpBadgeLbl, L"FREE");
-            InvalidateRect(ptpBadgeLbl, nullptr, TRUE);
-        }
+        livePtpGm.clear();
+        update_ptp_badge();
         liveTxSigMask = 0;
         liveRxSigMask = 0;
         liveLateTicks = 0;
@@ -693,6 +703,7 @@ void handle_proto_line(const std::string& raw,
             stagedTxSig = _strtoui64(f[1].c_str(), nullptr, 16);
             stagedRxSig = _strtoui64(f[2].c_str(), nullptr, 16);
             stagedLateTicks = _strtoui64(f[3].c_str(), nullptr, 10);
+            if (f.size() >= 5) stagedPtpGm = f[4];
         }
     } else if (line.rfind("@MTR\t", 0) == 0) {
         const auto f = split_char(line, '\t');
@@ -1180,8 +1191,8 @@ void layout(int w, int h) {
     MoveWindow(GetDlgItem(win, 1115), centerX, y, cardW, 18, TRUE);
     y += 22;
     cy = y;
-    MoveWindow(GetDlgItem(win, 1116), centerX + pad, y + 9, 200, 20, TRUE);
-    MoveWindow(ptpBadgeLbl, centerX + cardW - pad - 90, y + 9, 90, 20, TRUE);
+    MoveWindow(GetDlgItem(win, 1116), centerX + pad, y + 9, 170, 20, TRUE);
+    MoveWindow(ptpBadgeLbl, centerX + cardW - pad - 240, y + 9, 240, 20, TRUE);
     MoveWindow(ptpLeaderBtn, centerX + pad, y + 34, cardW - 2 * pad, 36, TRUE);
     MoveWindow(telemLbl, centerX + pad, y + 74, cardW - 2 * pad, 34, TRUE);
     cards.push_back({centerX, cy, cardW, 114});
@@ -1693,8 +1704,9 @@ void paint_matrix(HWND hwnd) {
         }
         SelectObject(mem, fMono);
         SetTextColor(mem, static_cast<int>(c) == mtxHoverCol ? kColText : kColMuted);
-        std::wstring num = std::to_wstring(col.ch + 1);
-        DrawTextW(mem, num.c_str(), -1, &chRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        std::wstring colTxt = (col.w >= 54 && !col.label.empty()) ? widen(col.label) : std::to_wstring(col.ch + 1);
+        DrawTextW(mem, colTxt.c_str(), -1, &chRc,
+                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         SelectObject(mem, linePen);
         MoveToEx(mem, x + col.w - 1, kMtxToolH + 41, nullptr);
         LineTo(mem, x + col.w - 1, gridY0);
@@ -1759,6 +1771,7 @@ void paint_matrix(HWND hwnd) {
     if (mtxHoverCol >= 0 && mtxHoverCol < static_cast<int>(mtxCols.size())) {
         const auto& hc = mtxCols[static_cast<size_t>(mtxHoverCol)];
         infoTxt = widen(hc.group_title) + L"  ·  TX Ch " + std::to_wstring(hc.ch + 1) +
+            (hc.label.empty() ? L"" : (L" (" + widen(hc.label) + L")")) +
             L" (" + widen(hc.mcast_ip) + L":" + std::to_wstring(hc.port) + L")";
         if (mtxHoverRow >= 0 && mtxHoverRow < rxCount) {
             const MatrixPatch* cur = find_rx_patch(static_cast<uint16_t>(mtxHoverRow));
@@ -2194,6 +2207,10 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             liveTxSigMask = stagedTxSig;
             liveRxSigMask = stagedRxSig;
             liveLateTicks = stagedLateTicks;
+            if (stagedPtpGm != livePtpGm) {
+                livePtpGm = stagedPtpGm;
+                update_ptp_badge();
+            }
         }
         if (patchChanged && !optFollow) save_routing();
         rebuild_matrix_columns();

@@ -209,10 +209,11 @@ void emit_control_meters(const dvs::EngineStats& s, std::mutex& out_mu) {
         rx_hex.push_back(kHex[v & 0xF]);
     }
     std::lock_guard<std::mutex> lk(out_mu);
-    std::printf("@SIG\t%llx\t%llx\t%llu\n",
+    std::printf("@SIG\t%llx\t%llx\t%llu\t%s\n",
                 static_cast<unsigned long long>(s.tx_signal_mask),
                 static_cast<unsigned long long>(s.rx_signal_mask),
-                static_cast<unsigned long long>(s.late_ticks));
+                static_cast<unsigned long long>(s.late_ticks),
+                sanitize_tab(s.ptp.grandmaster_id).c_str());
     std::printf("@MTR\t%u\t%u\t%s\t%s\n",
                 static_cast<unsigned>(tx_n),
                 static_cast<unsigned>(rx_n),
