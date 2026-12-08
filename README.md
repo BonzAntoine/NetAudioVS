@@ -114,11 +114,13 @@ See [CHANGELOG.md](CHANGELOG.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and 
     - Native Win32 3-pane Control Panel (`apps/windows/NetAudioVSControl.exe`).
     - ASIO driver (`NetAudioVS_ASIO.dll`), kernel-mode WDM/WaveRT driver (`NetAudioVS_WaveRT.sys`), WASAPI bridge (`In` / `Loopback` / `Out`), and standalone installer (`dist/NetAudioVS-Setup.exe`).
     - Windows `ctest`: **4/4 passed** (`test_aes67`, `test_wdm_contract`, `test_wasapi_bridge`, `test_asio_driver`).
-  - **Cross-Platform LAN Audio Verified:** Live 16×16 AES67 bidirectional streaming and PTPv2 clock sync verified between `NetAudioVS-Win` and `NetAudioVS-Mac` (`lost=0`).
+  - **Cross-Platform & Hardware Verification:**
+    - Live **16×16 bidirectional** AES67 streaming and PTPv2 clock sync verified between `NetAudioVS-Win` and `NetAudioVS-Mac` (`lost=0`).
+    - **Windows TX → Midas M32 + DN32-DANTE** (AES67 mode via Dante Controller) verified live.
 
 - **Not Yet Verified:**
   - **Apple Silicon (`arm64`) hardware:** Universal Binary (`x86_64;arm64`) is configured, but runtime behavior on M-series Macs has not been tested yet.
-  - **Live Midas M32 + DN32-DANTE hardware test:** Interoperability testing with physical Dante/AES67 hardware via Dante Controller.
+  - **Mixer → Computer AES67 Multicast Flow & macOS ↔ M32 live test:** Receiving an AES67 multicast flow back from DN32-DANTE and live macOS ↔ M32 routing.
 
 ---
 
