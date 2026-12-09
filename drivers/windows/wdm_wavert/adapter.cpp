@@ -447,6 +447,14 @@ static PFNCREATEINSTANCE g_WavePairCreators[kWdmPairCount] = {
     CreateMiniportWaveRTPair<7>
 };
 
+static const wchar_t* const kWaveNames[kWdmPairCount] = {
+    L"Wave1", L"Wave2", L"Wave3", L"Wave4", L"Wave5", L"Wave6", L"Wave7", L"Wave8"
+};
+static const wchar_t* const kTopoNames[kWdmPairCount] = {
+    L"Topology1", L"Topology2", L"Topology3", L"Topology4",
+    L"Topology5", L"Topology6", L"Topology7", L"Topology8"
+};
+
 NTSTATUS StartDevice(
     _In_ PDEVICE_OBJECT DeviceObject,
     _In_ PIRP Irp,
@@ -456,10 +464,8 @@ NTSTATUS StartDevice(
     NTSTATUS status = STATUS_SUCCESS;
 
     for (ULONG p = 0; p < kWdmPairCount; ++p) {
-        wchar_t waveName[] = L"Wave1";
-        wchar_t topoName[] = L"Topology1";
-        waveName[4] = static_cast<wchar_t>(L'1' + p);
-        topoName[8] = static_cast<wchar_t>(L'1' + p);
+        PWSTR waveName = const_cast<PWSTR>(kWaveNames[p]);
+        PWSTR topoName = const_cast<PWSTR>(kTopoNames[p]);
 
         PUNKNOWN wavePort = nullptr, waveMiniport = nullptr;
         PUNKNOWN topoPort = nullptr, topoMiniport = nullptr;
