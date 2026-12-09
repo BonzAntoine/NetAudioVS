@@ -82,8 +82,7 @@ NetAudioVS/
 │   ├── MIDAS_M32_SETUP.md     # Midas M32 Live + DN32-DANTE & network switch setup guide
 │   ├── PLATFORM_MACOS.md      # Build, CoreAudio sandbox, & .driver installation on macOS 12+
 │   ├── PLATFORM_WINDOWS.md    # Building & signing ASIO + WDM/WaveRT drivers on Windows 10/11
-│   ├── DEVELOPMENT_PLAN.md    # Module status, roadmap, & testing checklist
-│   └── PR_LIST.md             # Release & PR history
+│   └── DEVELOPMENT_PLAN.md    # Module status, roadmap, & testing checklist
 ├── include/dvs/               # C++17 core engine headers
 ├── src/
 │   ├── core/                  # Socket, PTPv2, SAP/SDP, RTP, SHM, WASAPI, & engine
@@ -133,4 +132,3 @@ See [CHANGELOG.md](CHANGELOG.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and 
 5. [docs/PLATFORM_MACOS.md](docs/PLATFORM_MACOS.md) — CoreAudio HAL plugin development & installation on macOS ≥ 12.
 6. [docs/PLATFORM_WINDOWS.md](docs/PLATFORM_WINDOWS.md) — ASIO + WDM/WaveRT development & installation on Windows 10/11.
 7. [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) — Progress tracker & testing guide.
-8. [docs/PR_LIST.md](docs/PR_LIST.md) — Release & PR history.

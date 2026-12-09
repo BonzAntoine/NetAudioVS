@@ -1,6 +1,6 @@
 # Development Plan & Progress Tracker (`DEVELOPMENT_PLAN.md`)
 
-This document tracks the current implementation status of each module in the `/Users/louis/Documents/project/dvs` repository, upcoming execution steps, and verification scenarios.
+This document tracks the current implementation status of each module in the **NetAudioVS** repository, upcoming execution steps, and verification scenarios.
 
 ---
 

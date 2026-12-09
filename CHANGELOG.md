@@ -9,8 +9,8 @@ All notable changes to the **NetAudioVS** (formerly **OpenDVS**) project are doc
   - Added `48x48` (`6 × 8 ch` TX flows) to the symmetric `Channels (TX × RX)` preset selector on both Windows and macOS (automatically using the 2-column level meter layout).
 - **8 Stereo WDM WaveRT Pairs (`drivers/windows/wdm_wavert/`):**
   - Split the Windows WDM WaveRT driver into 8 independent stereo pairs (`NetAudioVS TX1-2`..`NetAudioVS TX15-16` for Playback and `NetAudioVS RX1-2`..`NetAudioVS RX15-16` for Recording) with per-pair kernel ring buffers and `PKEY_Device_DeviceDesc` endpoint names so non-DAW Windows apps can route to separate channel pairs concurrently.
-- **Documentation & Visuals (`README.md`, `docs/USER_GUIDE.md`, `docs/PR_LIST.md`):**
-  - Added Windows & macOS UI screenshots to `README.md`, documented `CLOCK & STATUS` telemetry fields in `docs/USER_GUIDE.md`, and added `PR #4` (`64x64` soak test & production QA checklist) to `docs/PR_LIST.md`.
+- **Documentation & Visuals (`README.md`, `docs/USER_GUIDE.md`):**
+  - Added Windows & macOS UI screenshots to `README.md` and documented `CLOCK & STATUS` telemetry fields in `docs/USER_GUIDE.md`.
 
 ### Changed
 - **Version & Brand Assets:**
