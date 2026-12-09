@@ -35,23 +35,61 @@ fi
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 
-mkdir -p "$stage/Applications" "$stage/Library/Audio/Plug-Ins/HAL" "$dist_dir"
-ditto "$root/apps/macos/NetAudioVS.app" "$stage/Applications/NetAudioVS.app"
-ditto "$build_dir/NetAudioVS.driver" "$stage/Library/Audio/Plug-Ins/HAL/NetAudioVS.driver"
+stage_app="$stage/app"
+stage_drv="$stage/drv"
+mkdir -p "$stage_app" "$stage_drv" "$dist_dir"
+ditto "$root/apps/macos/NetAudioVS.app" "$stage_app/NetAudioVS.app"
+ditto "$build_dir/NetAudioVS.driver" "$stage_drv/NetAudioVS.driver"
 
-codesign --force --deep --sign - "$stage/Applications/NetAudioVS.app" >/dev/null 2>&1 || true
-codesign --force --deep --sign - "$stage/Library/Audio/Plug-Ins/HAL/NetAudioVS.driver" >/dev/null 2>&1 || true
+codesign --force --deep --sign - "$stage_app/NetAudioVS.app" >/dev/null 2>&1 || true
+codesign --force --deep --sign - "$stage_drv/NetAudioVS.driver" >/dev/null 2>&1 || true
 chmod +x "$here/scripts/postinstall"
+
+disable_relocate() {
+    local root_dir="$1"
+    local plist_path="$2"
+    pkgbuild --analyze --root "$root_dir" "$plist_path" >/dev/null
+    /usr/bin/python3 - "$plist_path" << 'PY'
+import plistlib, sys
+with open(sys.argv[1], "rb") as f:
+    items = plistlib.load(f)
+for item in items:
+    item["BundleIsRelocatable"] = False
+with open(sys.argv[1], "wb") as f:
+    plistlib.dump(items, f)
+PY
+}
+
+app_plist="$stage/app.plist"
+drv_plist="$stage/drv.plist"
+disable_relocate "$stage_app" "$app_plist"
+disable_relocate "$stage_drv" "$drv_plist"
+
+app_pkg="$stage/NetAudioVS-app.pkg"
+drv_pkg="$stage/NetAudioVS-driver.pkg"
+pkgbuild \
+    --root "$stage_app" \
+    --component-plist "$app_plist" \
+    --identifier "org.netaudiovs.app.pkg" \
+    --version "$version" \
+    --install-location "/Applications" \
+    "$app_pkg"
+
+pkgbuild \
+    --root "$stage_drv" \
+    --component-plist "$drv_plist" \
+    --scripts "$here/scripts" \
+    --identifier "org.netaudiovs.driver.pkg" \
+    --version "$version" \
+    --install-location "/Library/Audio/Plug-Ins/HAL" \
+    "$drv_pkg"
 
 out_pkg="$dist_dir/NetAudioVS-v${version}-macOS.pkg"
 rm -f "$out_pkg"
 
-pkgbuild \
-    --root "$stage" \
-    --scripts "$here/scripts" \
-    --identifier "org.netaudiovs.pkg" \
-    --version "$version" \
-    --install-location "/" \
+productbuild \
+    --package "$app_pkg" \
+    --package "$drv_pkg" \
     "$out_pkg"
 
 echo "Built macOS installer package: $out_pkg"

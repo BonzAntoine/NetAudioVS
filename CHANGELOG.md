@@ -22,6 +22,8 @@ All notable changes to the **NetAudioVS** (formerly **OpenDVS**) project are doc
   - Reported the actual PTPv2 servo tracking phase error in `PtpStatus::offset_ns` (`off=` in `CLOCK & STATUS`, `0ns` when `LEADER`) instead of the raw `PTP_epoch - steady_clock` base offset.
 - **Windows Control Panel Header & Dropdown (`apps/windows/main.cpp`):**
   - Measured the full `NetAudioVS` title width with `wcslen` so the version label no longer overlaps the title, and increased the `Channels` combo dropdown height (`260 px` + `WS_VSCROLL`) so `64x64` is visible.
+- **macOS `.pkg` Installer Relocation & System Volume Fix (`installer/macos/build_pkg.sh`):**
+  - Switched to `productbuild` wrapping two non-relocatable (`BundleIsRelocatable = false`) component packages targeting `/Applications` and `/Library/Audio/Plug-Ins/HAL` so `Installer.app` always installs into `/Applications/NetAudioVS.app` without relocating or triggering macOS Signed System Volume errors.
 
 ## [0.4.0] - 2026-12-08
 
