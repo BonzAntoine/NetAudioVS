@@ -52,7 +52,7 @@ struct CardRect {
 
 HWND win = nullptr, matrixWin = nullptr;
 HWND ifaceBox = nullptr, refreshBtn = nullptr, nameEdit = nullptr, chModeBox = nullptr;
-constexpr int kChPresets[] = {2, 4, 8, 16, 32, 64};
+constexpr int kChPresets[] = {2, 4, 8, 16, 32, 48, 64};
 HWND latBox = nullptr, toneBtn = nullptr, toneChEdit = nullptr, followBtn = nullptr, ptpLeaderBtn = nullptr;
 HWND wasapiInBox = nullptr, wasapiOutBox = nullptr, startBtn = nullptr, stopBtn = nullptr;
 HWND flowValLbl = nullptr, ptpBadgeLbl = nullptr, telemLbl = nullptr;
@@ -298,16 +298,18 @@ void send_daemon_cmd(const std::string& cmd) {
 std::wstring value(HWND h);
 
 int channel_preset_index(int ch) {
-    for (int i = 0; i < 6; ++i) {
+    constexpr int count = static_cast<int>(sizeof(kChPresets) / sizeof(kChPresets[0]));
+    for (int i = 0; i < count; ++i) {
         if (ch <= kChPresets[i]) return i;
     }
-    return 5;
+    return count - 1;
 }
 
 int selected_channel_count() {
     if (!chModeBox) return 16;
+    constexpr int count = static_cast<int>(sizeof(kChPresets) / sizeof(kChPresets[0]));
     const LRESULT sel = SendMessageW(chModeBox, CB_GETCURSEL, 0, 0);
-    if (sel >= 0 && sel < 6) return kChPresets[sel];
+    if (sel >= 0 && sel < count) return kChPresets[sel];
     return 16;
 }
 
@@ -2047,7 +2049,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         refreshBtn = add(WC_BUTTON, L"Refresh", BS_OWNERDRAW, REFRESH, fBold);
 
         chModeBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_TABSTOP, TX, fBody);
-        for (auto s : {L"2x2", L"4x4", L"8x8", L"16x16", L"32x32", L"64x64"}) {
+        for (auto s : {L"2x2", L"4x4", L"8x8", L"16x16", L"32x32", L"48x48", L"64x64"}) {
             SendMessageW(chModeBox, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s));
         }
         const int savedCh = std::max(_wtoi(savedCfg.tx.c_str()), _wtoi(savedCfg.rx.c_str()));

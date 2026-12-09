@@ -47,14 +47,20 @@ struct WdmAudioRing {
     ULONG PullFrames(INT32* dst, ULONG frames, USHORT channels);
 };
 
+inline constexpr ULONG kWdmPairCount = NETAUDIOVS_WDM_MAX_CHANNELS / 2;
+
 struct NetAudioVSDriverState {
-    WdmAudioRing tx_ring; // Windows Render -> Daemon AES67 TX
-    WdmAudioRing rx_ring; // Daemon AES67 RX -> Windows Capture
+    WdmAudioRing tx_rings[kWdmPairCount]; // 2ch each: Windows Render -> Daemon AES67 TX
+    WdmAudioRing rx_rings[kWdmPairCount]; // 2ch each: Daemon AES67 RX -> Windows Capture
+    volatile LONG pair_render_active[kWdmPairCount];
+    volatile LONG pair_capture_active[kWdmPairCount];
     volatile LONG render_active;
     volatile LONG capture_active;
     volatile ULONG sample_rate;
     volatile LONG tx_channels;
     volatile LONG rx_channels;
+    INT32* exchange_scratch; // NonPagedPoolNx: NETAUDIOVS_WDM_MAX_FRAMES * 2
+    FAST_MUTEX exchange_mutex;
     PDEVICE_OBJECT control_device;
     PDRIVER_DISPATCH original_create;
     PDRIVER_DISPATCH original_close;
@@ -69,7 +75,8 @@ NTSTATUS CreateMiniportWaveRT(
     _Out_ PUNKNOWN* Unknown,
     _In_  REFCLSID  ClassId,
     _In_opt_ PUNKNOWN UnknownOuter,
-    _In_  POOL_TYPE PoolType
+    _In_  POOL_TYPE PoolType,
+    _In_  ULONG     PairIndex
 );
 
 NTSTATUS CreateMiniportTopology(

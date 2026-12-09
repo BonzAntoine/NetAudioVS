@@ -267,7 +267,7 @@ final class Daemon: ObservableObject {
         if let v = defaults.string(forKey: Key.iface) { selected = v }
         if defaults.object(forKey: Key.tx) != nil { txChannels = max(1, defaults.integer(forKey: Key.tx)) }
         if defaults.object(forKey: Key.rx) != nil { rxChannels = max(1, defaults.integer(forKey: Key.rx)) }
-        let presets = [2, 4, 8, 16, 32, 64]
+        let presets = [2, 4, 8, 16, 32, 48, 64]
         let savedMax = max(txChannels, rxChannels)
         let snapped = presets.first(where: { savedMax <= $0 }) ?? 64
         channelCount = snapped
@@ -729,7 +729,7 @@ struct PanelView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Channels (TX \u{00D7} RX)").font(.caption).foregroundColor(.secondary)
                     Picker("Channels (TX \u{00D7} RX)", selection: $daemon.channelCount) {
-                        ForEach([2, 4, 8, 16, 32, 64], id: \.self) { n in Text("\(n)x\(n)").tag(n) }
+                        ForEach([2, 4, 8, 16, 32, 48, 64], id: \.self) { n in Text("\(n)x\(n)").tag(n) }
                     }
                     .labelsHidden()
                     .frame(maxWidth: .infinity)

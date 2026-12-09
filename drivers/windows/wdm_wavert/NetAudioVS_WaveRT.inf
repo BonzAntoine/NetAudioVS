@@ -43,25 +43,148 @@ HKR,Drivers\wave\wdmaud.drv,Description,,%NetAudioVS.DeviceDesc%
 HKR,Drivers\mixer\wdmaud.drv,Description,,%NetAudioVS.DeviceDesc%
 
 [NetAudioVS_Install.NT.Interfaces]
-AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Wave%,NetAudioVS.Wave.Interface
-AddInterface=%KSCATEGORY_REALTIME%,%KSNAME_Wave%,NetAudioVS.Wave.Interface
-AddInterface=%KSCATEGORY_RENDER%,%KSNAME_Wave%,NetAudioVS.Wave.Interface
-AddInterface=%KSCATEGORY_CAPTURE%,%KSNAME_Wave%,NetAudioVS.Wave.Interface
-AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Topology%,NetAudioVS.Topology.Interface
-AddInterface=%KSCATEGORY_TOPOLOGY%,%KSNAME_Topology%,NetAudioVS.Topology.Interface
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Wave1%,NetAudioVS.Wave1.Interface
+AddInterface=%KSCATEGORY_REALTIME%,%KSNAME_Wave1%,NetAudioVS.Wave1.Interface
+AddInterface=%KSCATEGORY_RENDER%,%KSNAME_Wave1%,NetAudioVS.Wave1.Interface
+AddInterface=%KSCATEGORY_CAPTURE%,%KSNAME_Wave1%,NetAudioVS.Wave1.Interface
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Topology1%,NetAudioVS.Topology1.Interface
+AddInterface=%KSCATEGORY_TOPOLOGY%,%KSNAME_Topology1%,NetAudioVS.Topology1.Interface
 
-[NetAudioVS.Wave.Interface]
-AddReg=NetAudioVS.Wave.AddReg
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Wave2%,NetAudioVS.Wave2.Interface
+AddInterface=%KSCATEGORY_REALTIME%,%KSNAME_Wave2%,NetAudioVS.Wave2.Interface
+AddInterface=%KSCATEGORY_RENDER%,%KSNAME_Wave2%,NetAudioVS.Wave2.Interface
+AddInterface=%KSCATEGORY_CAPTURE%,%KSNAME_Wave2%,NetAudioVS.Wave2.Interface
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Topology2%,NetAudioVS.Topology2.Interface
+AddInterface=%KSCATEGORY_TOPOLOGY%,%KSNAME_Topology2%,NetAudioVS.Topology2.Interface
 
-[NetAudioVS.Wave.AddReg]
-HKR,,FriendlyName,,%NetAudioVS.Wave.szPname%
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Wave3%,NetAudioVS.Wave3.Interface
+AddInterface=%KSCATEGORY_REALTIME%,%KSNAME_Wave3%,NetAudioVS.Wave3.Interface
+AddInterface=%KSCATEGORY_RENDER%,%KSNAME_Wave3%,NetAudioVS.Wave3.Interface
+AddInterface=%KSCATEGORY_CAPTURE%,%KSNAME_Wave3%,NetAudioVS.Wave3.Interface
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Topology3%,NetAudioVS.Topology3.Interface
+AddInterface=%KSCATEGORY_TOPOLOGY%,%KSNAME_Topology3%,NetAudioVS.Topology3.Interface
+
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Wave4%,NetAudioVS.Wave4.Interface
+AddInterface=%KSCATEGORY_REALTIME%,%KSNAME_Wave4%,NetAudioVS.Wave4.Interface
+AddInterface=%KSCATEGORY_RENDER%,%KSNAME_Wave4%,NetAudioVS.Wave4.Interface
+AddInterface=%KSCATEGORY_CAPTURE%,%KSNAME_Wave4%,NetAudioVS.Wave4.Interface
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Topology4%,NetAudioVS.Topology4.Interface
+AddInterface=%KSCATEGORY_TOPOLOGY%,%KSNAME_Topology4%,NetAudioVS.Topology4.Interface
+
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Wave5%,NetAudioVS.Wave5.Interface
+AddInterface=%KSCATEGORY_REALTIME%,%KSNAME_Wave5%,NetAudioVS.Wave5.Interface
+AddInterface=%KSCATEGORY_RENDER%,%KSNAME_Wave5%,NetAudioVS.Wave5.Interface
+AddInterface=%KSCATEGORY_CAPTURE%,%KSNAME_Wave5%,NetAudioVS.Wave5.Interface
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Topology5%,NetAudioVS.Topology5.Interface
+AddInterface=%KSCATEGORY_TOPOLOGY%,%KSNAME_Topology5%,NetAudioVS.Topology5.Interface
+
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Wave6%,NetAudioVS.Wave6.Interface
+AddInterface=%KSCATEGORY_REALTIME%,%KSNAME_Wave6%,NetAudioVS.Wave6.Interface
+AddInterface=%KSCATEGORY_RENDER%,%KSNAME_Wave6%,NetAudioVS.Wave6.Interface
+AddInterface=%KSCATEGORY_CAPTURE%,%KSNAME_Wave6%,NetAudioVS.Wave6.Interface
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Topology6%,NetAudioVS.Topology6.Interface
+AddInterface=%KSCATEGORY_TOPOLOGY%,%KSNAME_Topology6%,NetAudioVS.Topology6.Interface
+
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Wave7%,NetAudioVS.Wave7.Interface
+AddInterface=%KSCATEGORY_REALTIME%,%KSNAME_Wave7%,NetAudioVS.Wave7.Interface
+AddInterface=%KSCATEGORY_RENDER%,%KSNAME_Wave7%,NetAudioVS.Wave7.Interface
+AddInterface=%KSCATEGORY_CAPTURE%,%KSNAME_Wave7%,NetAudioVS.Wave7.Interface
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Topology7%,NetAudioVS.Topology7.Interface
+AddInterface=%KSCATEGORY_TOPOLOGY%,%KSNAME_Topology7%,NetAudioVS.Topology7.Interface
+
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Wave8%,NetAudioVS.Wave8.Interface
+AddInterface=%KSCATEGORY_REALTIME%,%KSNAME_Wave8%,NetAudioVS.Wave8.Interface
+AddInterface=%KSCATEGORY_RENDER%,%KSNAME_Wave8%,NetAudioVS.Wave8.Interface
+AddInterface=%KSCATEGORY_CAPTURE%,%KSNAME_Wave8%,NetAudioVS.Wave8.Interface
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_Topology8%,NetAudioVS.Topology8.Interface
+AddInterface=%KSCATEGORY_TOPOLOGY%,%KSNAME_Topology8%,NetAudioVS.Topology8.Interface
+
+[NetAudioVS.Wave1.Interface]
+AddReg=NetAudioVS.Wave1.AddReg
+[NetAudioVS.Wave1.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Wave1.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology1.Interface]
+AddReg=NetAudioVS.Topology1.AddReg,NetAudioVS.OEM.AddReg
+[NetAudioVS.Topology1.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Topology1.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
 
-[NetAudioVS.Topology.Interface]
-AddReg=NetAudioVS.Topology.AddReg,NetAudioVS.OEM.AddReg
+[NetAudioVS.Wave2.Interface]
+AddReg=NetAudioVS.Wave2.AddReg
+[NetAudioVS.Wave2.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Wave2.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology2.Interface]
+AddReg=NetAudioVS.Topology2.AddReg,NetAudioVS.OEM.AddReg
+[NetAudioVS.Topology2.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Topology2.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
 
-[NetAudioVS.Topology.AddReg]
-HKR,,FriendlyName,,%NetAudioVS.Topology.szPname%
+[NetAudioVS.Wave3.Interface]
+AddReg=NetAudioVS.Wave3.AddReg
+[NetAudioVS.Wave3.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Wave3.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology3.Interface]
+AddReg=NetAudioVS.Topology3.AddReg,NetAudioVS.OEM.AddReg
+[NetAudioVS.Topology3.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Topology3.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
+
+[NetAudioVS.Wave4.Interface]
+AddReg=NetAudioVS.Wave4.AddReg
+[NetAudioVS.Wave4.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Wave4.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology4.Interface]
+AddReg=NetAudioVS.Topology4.AddReg,NetAudioVS.OEM.AddReg
+[NetAudioVS.Topology4.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Topology4.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
+
+[NetAudioVS.Wave5.Interface]
+AddReg=NetAudioVS.Wave5.AddReg
+[NetAudioVS.Wave5.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Wave5.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology5.Interface]
+AddReg=NetAudioVS.Topology5.AddReg,NetAudioVS.OEM.AddReg
+[NetAudioVS.Topology5.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Topology5.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
+
+[NetAudioVS.Wave6.Interface]
+AddReg=NetAudioVS.Wave6.AddReg
+[NetAudioVS.Wave6.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Wave6.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology6.Interface]
+AddReg=NetAudioVS.Topology6.AddReg,NetAudioVS.OEM.AddReg
+[NetAudioVS.Topology6.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Topology6.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
+
+[NetAudioVS.Wave7.Interface]
+AddReg=NetAudioVS.Wave7.AddReg
+[NetAudioVS.Wave7.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Wave7.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology7.Interface]
+AddReg=NetAudioVS.Topology7.AddReg,NetAudioVS.OEM.AddReg
+[NetAudioVS.Topology7.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Topology7.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
+
+[NetAudioVS.Wave8.Interface]
+AddReg=NetAudioVS.Wave8.AddReg
+[NetAudioVS.Wave8.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Wave8.szPname%
+HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology8.Interface]
+AddReg=NetAudioVS.Topology8.AddReg,NetAudioVS.OEM.AddReg
+[NetAudioVS.Topology8.AddReg]
+HKR,,FriendlyName,,%NetAudioVS.Topology8.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
 
 [NetAudioVS.OEM.AddReg]
@@ -87,11 +210,39 @@ MfgName="NetAudioVS"
 DiskName="NetAudioVS Virtual Audio Driver Disk"
 NetAudioVS.DeviceDesc="NetAudioVS Virtual Audio (WDM WaveRT)"
 NetAudioVS.SvcDesc="NetAudioVS WDM WaveRT Virtual Audio Service"
-NetAudioVS.Wave.szPname="NetAudioVS Virtual Audio"
-NetAudioVS.Topology.szPname="NetAudioVS Virtual Mixer"
+NetAudioVS.Wave1.szPname="NetAudioVS (Ch 1-2)"
+NetAudioVS.Topology1.szPname="NetAudioVS Mixer (Ch 1-2)"
+NetAudioVS.Wave2.szPname="NetAudioVS (Ch 3-4)"
+NetAudioVS.Topology2.szPname="NetAudioVS Mixer (Ch 3-4)"
+NetAudioVS.Wave3.szPname="NetAudioVS (Ch 5-6)"
+NetAudioVS.Topology3.szPname="NetAudioVS Mixer (Ch 5-6)"
+NetAudioVS.Wave4.szPname="NetAudioVS (Ch 7-8)"
+NetAudioVS.Topology4.szPname="NetAudioVS Mixer (Ch 7-8)"
+NetAudioVS.Wave5.szPname="NetAudioVS (Ch 9-10)"
+NetAudioVS.Topology5.szPname="NetAudioVS Mixer (Ch 9-10)"
+NetAudioVS.Wave6.szPname="NetAudioVS (Ch 11-12)"
+NetAudioVS.Topology6.szPname="NetAudioVS Mixer (Ch 11-12)"
+NetAudioVS.Wave7.szPname="NetAudioVS (Ch 13-14)"
+NetAudioVS.Topology7.szPname="NetAudioVS Mixer (Ch 13-14)"
+NetAudioVS.Wave8.szPname="NetAudioVS (Ch 15-16)"
+NetAudioVS.Topology8.szPname="NetAudioVS Mixer (Ch 15-16)"
 Proxy.CLSID="{17CCA71B-ECD7-11D0-B908-00A0C9223196}"
-KSNAME_Wave="Wave"
-KSNAME_Topology="Topology"
+KSNAME_Wave1="Wave1"
+KSNAME_Topology1="Topology1"
+KSNAME_Wave2="Wave2"
+KSNAME_Topology2="Topology2"
+KSNAME_Wave3="Wave3"
+KSNAME_Topology3="Topology3"
+KSNAME_Wave4="Wave4"
+KSNAME_Topology4="Topology4"
+KSNAME_Wave5="Wave5"
+KSNAME_Topology5="Topology5"
+KSNAME_Wave6="Wave6"
+KSNAME_Topology6="Topology6"
+KSNAME_Wave7="Wave7"
+KSNAME_Topology7="Topology7"
+KSNAME_Wave8="Wave8"
+KSNAME_Topology8="Topology8"
 KSCATEGORY_AUDIO="{6994AD04-93EF-11D0-A3CC-00A0C9223196}"
 KSCATEGORY_REALTIME="{EB115FFC-10C8-4964-831D-6DCB02E6F23F}"
 KSCATEGORY_RENDER="{65E8773E-8F56-11D0-A3B9-00A0C9223196}"

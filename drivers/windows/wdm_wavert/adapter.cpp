@@ -142,21 +142,50 @@ void FillStatus(_Out_ NetAudioVSWdmStatus* status) {
     RtlZeroMemory(status, sizeof(NetAudioVSWdmStatus));
     status->version = NETAUDIOVS_WDM_IOCTL_VERSION;
     status->sample_rate = static_cast<unsigned int>(g_NetAudioVSState.sample_rate);
-    status->tx_channels = static_cast<unsigned short>(g_NetAudioVSState.tx_channels);
-    status->rx_channels = static_cast<unsigned short>(g_NetAudioVSState.rx_channels);
     status->render_active = (g_NetAudioVSState.render_active > 0) ? 1U : 0U;
     status->capture_active = (g_NetAudioVSState.capture_active > 0) ? 1U : 0U;
 
-    KIRQL oldIrql;
-    KeAcquireSpinLock(&g_NetAudioVSState.tx_ring.lock, &oldIrql);
-    status->tx_frames_avail = g_NetAudioVSState.tx_ring.AvailableFrames();
-    status->tx_overruns = g_NetAudioVSState.tx_ring.overruns;
-    KeReleaseSpinLock(&g_NetAudioVSState.tx_ring.lock, oldIrql);
+    USHORT maxTxCh = 2;
+    USHORT maxRxCh = 2;
+    ULONG maxTxAvail = 0;
+    ULONGLONG sumTxOverruns = 0;
+    ULONG minRxFree = NETAUDIOVS_RING_CAPACITY_FRAMES;
+    ULONGLONG sumRxUnderruns = 0;
+    bool anyRxActive = false;
 
-    KeAcquireSpinLock(&g_NetAudioVSState.rx_ring.lock, &oldIrql);
-    status->rx_frames_free = g_NetAudioVSState.rx_ring.FreeFrames();
-    status->rx_underruns = g_NetAudioVSState.rx_ring.underruns;
-    KeReleaseSpinLock(&g_NetAudioVSState.rx_ring.lock, oldIrql);
+    KIRQL oldIrql;
+    for (ULONG p = 0; p < kWdmPairCount; ++p) {
+        if (g_NetAudioVSState.pair_render_active[p] > 0) {
+            const USHORT endCh = static_cast<USHORT>((p + 1) * 2);
+            if (endCh > maxTxCh) maxTxCh = endCh;
+        }
+        if (g_NetAudioVSState.pair_capture_active[p] > 0) {
+            const USHORT endCh = static_cast<USHORT>((p + 1) * 2);
+            if (endCh > maxRxCh) maxRxCh = endCh;
+            anyRxActive = true;
+        }
+
+        KeAcquireSpinLock(&g_NetAudioVSState.tx_rings[p].lock, &oldIrql);
+        const ULONG avail = g_NetAudioVSState.tx_rings[p].AvailableFrames();
+        if (avail > maxTxAvail) maxTxAvail = avail;
+        sumTxOverruns += g_NetAudioVSState.tx_rings[p].overruns;
+        KeReleaseSpinLock(&g_NetAudioVSState.tx_rings[p].lock, oldIrql);
+
+        KeAcquireSpinLock(&g_NetAudioVSState.rx_rings[p].lock, &oldIrql);
+        const ULONG freeF = g_NetAudioVSState.rx_rings[p].FreeFrames();
+        if (g_NetAudioVSState.pair_capture_active[p] > 0 && freeF < minRxFree) {
+            minRxFree = freeF;
+        }
+        sumRxUnderruns += g_NetAudioVSState.rx_rings[p].underruns;
+        KeReleaseSpinLock(&g_NetAudioVSState.rx_rings[p].lock, oldIrql);
+    }
+
+    status->tx_channels = maxTxCh;
+    status->rx_channels = maxRxCh;
+    status->tx_frames_avail = maxTxAvail;
+    status->tx_overruns = sumTxOverruns;
+    status->rx_frames_free = anyRxActive ? minRxFree : NETAUDIOVS_RING_CAPACITY_FRAMES;
+    status->rx_underruns = sumRxUnderruns;
 }
 
 NTSTATUS HandleControlIoctl(_In_ PIRP Irp) {
@@ -207,14 +236,33 @@ NTSTATUS HandleControlIoctl(_In_ PIRP Irp) {
             return STATUS_BUFFER_TOO_SMALL;
         }
 
-        if (req.rx_frames > 0 && req.rx_channels > 0) {
+        ExAcquireFastMutex(&g_NetAudioVSState.exchange_mutex);
+        INT32* scratch = g_NetAudioVSState.exchange_scratch;
+
+        if (req.rx_frames > 0 && req.rx_channels > 0 && scratch) {
             const auto* rxIn = reinterpret_cast<const INT32*>(
                 static_cast<const UCHAR*>(buf) + sizeof(NetAudioVSWdmExchangeRequest));
-            g_NetAudioVSState.rx_ring.PushFrames(rxIn, req.rx_frames, req.rx_channels);
+            for (ULONG p = 0; p < kWdmPairCount; ++p) {
+                const ULONG c0 = p * 2;
+                if (c0 >= req.rx_channels) break;
+                const ULONG c1 = c0 + 1;
+                for (ULONG f = 0; f < req.rx_frames; ++f) {
+                    const SIZE_T base = static_cast<SIZE_T>(f) * req.rx_channels;
+                    scratch[f * 2 + 0] = rxIn[base + c0];
+                    scratch[f * 2 + 1] = (c1 < req.rx_channels) ? rxIn[base + c1] : 0;
+                }
+                g_NetAudioVSState.rx_rings[p].PushFrames(scratch, req.rx_frames, 2);
+            }
         }
 
-        USHORT txCh = static_cast<USHORT>(g_NetAudioVSState.tx_channels);
-        if (txCh == 0 || txCh > NETAUDIOVS_WDM_MAX_CHANNELS) txCh = 2;
+        USHORT txCh = 2;
+        for (ULONG p = 0; p < kWdmPairCount; ++p) {
+            if (g_NetAudioVSState.pair_render_active[p] > 0) {
+                const USHORT endCh = static_cast<USHORT>((p + 1) * 2);
+                if (endCh > txCh) txCh = endCh;
+            }
+        }
+        if (txCh > NETAUDIOVS_WDM_MAX_CHANNELS) txCh = NETAUDIOVS_WDM_MAX_CHANNELS;
 
         const ULONG maxOutFrames = static_cast<ULONG>(
             (outLen - sizeof(NetAudioVSWdmExchangeReply)) / (static_cast<SIZE_T>(txCh) * sizeof(INT32)));
@@ -223,9 +271,25 @@ NTSTATUS HandleControlIoctl(_In_ PIRP Irp) {
         auto* reply = static_cast<NetAudioVSWdmExchangeReply*>(buf);
         auto* txOut = reinterpret_cast<INT32*>(
             static_cast<UCHAR*>(buf) + sizeof(NetAudioVSWdmExchangeReply));
-        const ULONG gotFrames = (pullFrames > 0)
-            ? g_NetAudioVSState.tx_ring.PullFrames(txOut, pullFrames, txCh)
-            : 0;
+        ULONG gotFrames = 0;
+        if (pullFrames > 0 && scratch) {
+            RtlZeroMemory(txOut, static_cast<SIZE_T>(pullFrames) * txCh * sizeof(INT32));
+            const ULONG activePairs = txCh / 2;
+            for (ULONG p = 0; p < activePairs && p < kWdmPairCount; ++p) {
+                if (g_NetAudioVSState.pair_render_active[p] <= 0) continue;
+                const ULONG got = g_NetAudioVSState.tx_rings[p].PullFrames(scratch, pullFrames, 2);
+                if (got > 0) {
+                    if (got > gotFrames) gotFrames = got;
+                    for (ULONG f = 0; f < got; ++f) {
+                        const SIZE_T outBase = static_cast<SIZE_T>(f) * txCh + p * 2;
+                        txOut[outBase + 0] = scratch[f * 2 + 0];
+                        txOut[outBase + 1] = scratch[f * 2 + 1];
+                    }
+                }
+            }
+        }
+
+        ExReleaseFastMutex(&g_NetAudioVSState.exchange_mutex);
 
         FillStatus(&reply->status);
         reply->tx_frames = gotFrames;
@@ -362,44 +426,86 @@ NTSTATUS InstallSubdevice(
     return STATUS_SUCCESS;
 }
 
+template <ULONG PairIdx>
+NTSTATUS CreateMiniportWaveRTPair(
+    _Out_ PUNKNOWN* Unknown,
+    _In_  REFCLSID  ClassId,
+    _In_opt_ PUNKNOWN UnknownOuter,
+    _In_  POOL_TYPE PoolType
+) {
+    return CreateMiniportWaveRT(Unknown, ClassId, UnknownOuter, PoolType, PairIdx);
+}
+
+static PFNCREATEINSTANCE g_WavePairCreators[kWdmPairCount] = {
+    CreateMiniportWaveRTPair<0>,
+    CreateMiniportWaveRTPair<1>,
+    CreateMiniportWaveRTPair<2>,
+    CreateMiniportWaveRTPair<3>,
+    CreateMiniportWaveRTPair<4>,
+    CreateMiniportWaveRTPair<5>,
+    CreateMiniportWaveRTPair<6>,
+    CreateMiniportWaveRTPair<7>
+};
+
 NTSTATUS StartDevice(
     _In_ PDEVICE_OBJECT DeviceObject,
     _In_ PIRP Irp,
     _In_ PRESOURCELIST ResourceList
 ) {
     UNREFERENCED_PARAMETER(ResourceList);
-    PUNKNOWN wavePort = nullptr, waveMiniport = nullptr;
-    PUNKNOWN topoPort = nullptr, topoMiniport = nullptr;
+    NTSTATUS status = STATUS_SUCCESS;
 
-    NTSTATUS status = InstallSubdevice(DeviceObject, Irp, L"Wave", CLSID_PortWaveRT,
-                                       CreateMiniportWaveRT, &wavePort, &waveMiniport);
-    if (NT_SUCCESS(status)) {
-        status = InstallSubdevice(DeviceObject, Irp, L"Topology", CLSID_PortTopology,
-                                  CreateMiniportTopology, &topoPort, &topoMiniport);
-    }
-    if (NT_SUCCESS(status)) {
-        // Connect Wave Render Bridge (pin 1) -> Topology Wave Render In (pin 0)
-        PcRegisterPhysicalConnection(DeviceObject, wavePort, 1, topoPort, 0);
-        // Connect Topology Wave Capture Out (pin 3) -> Wave Capture Bridge (pin 2)
-        PcRegisterPhysicalConnection(DeviceObject, topoPort, 3, wavePort, 2);
-    }
+    for (ULONG p = 0; p < kWdmPairCount; ++p) {
+        wchar_t waveName[] = L"Wave1";
+        wchar_t topoName[] = L"Topology1";
+        waveName[4] = static_cast<wchar_t>(L'1' + p);
+        topoName[8] = static_cast<wchar_t>(L'1' + p);
 
-    if (waveMiniport) waveMiniport->Release();
-    if (wavePort) wavePort->Release();
-    if (topoMiniport) topoMiniport->Release();
-    if (topoPort) topoPort->Release();
+        PUNKNOWN wavePort = nullptr, waveMiniport = nullptr;
+        PUNKNOWN topoPort = nullptr, topoMiniport = nullptr;
+
+        status = InstallSubdevice(DeviceObject, Irp, waveName, CLSID_PortWaveRT,
+                                  g_WavePairCreators[p], &wavePort, &waveMiniport);
+        if (NT_SUCCESS(status)) {
+            status = InstallSubdevice(DeviceObject, Irp, topoName, CLSID_PortTopology,
+                                      CreateMiniportTopology, &topoPort, &topoMiniport);
+        }
+        if (NT_SUCCESS(status)) {
+            // Connect Wave Render Bridge (pin 1) -> Topology Wave Render In (pin 0)
+            PcRegisterPhysicalConnection(DeviceObject, wavePort, 1, topoPort, 0);
+            // Connect Topology Wave Capture Out (pin 3) -> Wave Capture Bridge (pin 2)
+            PcRegisterPhysicalConnection(DeviceObject, topoPort, 3, wavePort, 2);
+        }
+
+        if (waveMiniport) waveMiniport->Release();
+        if (wavePort) wavePort->Release();
+        if (topoMiniport) topoMiniport->Release();
+        if (topoPort) topoPort->Release();
+
+        if (!NT_SUCCESS(status)) break;
+    }
     return status;
 }
 
 NTSTATUS AddDevice(_In_ PDRIVER_OBJECT DriverObject, _In_ PDEVICE_OBJECT PhysicalDeviceObject) {
     CreateControlDevice(DriverObject);
-    return PcAddAdapterDevice(DriverObject, PhysicalDeviceObject, StartDevice, 2, 0);
+    return PcAddAdapterDevice(DriverObject, PhysicalDeviceObject, StartDevice, kWdmPairCount * 2, 0);
+}
+
+void DestroyAllRings() {
+    for (ULONG p = 0; p < kWdmPairCount; ++p) {
+        g_NetAudioVSState.tx_rings[p].Destroy();
+        g_NetAudioVSState.rx_rings[p].Destroy();
+    }
+    if (g_NetAudioVSState.exchange_scratch) {
+        ExFreePoolWithTag(g_NetAudioVSState.exchange_scratch, NETAUDIOVS_POOL_TAG);
+        g_NetAudioVSState.exchange_scratch = nullptr;
+    }
 }
 
 void DriverUnload(_In_ PDRIVER_OBJECT DriverObject) {
     DestroyControlDevice();
-    g_NetAudioVSState.tx_ring.Destroy();
-    g_NetAudioVSState.rx_ring.Destroy();
+    DestroyAllRings();
     if (g_NetAudioVSState.original_unload) {
         g_NetAudioVSState.original_unload(DriverObject);
     }
@@ -415,19 +521,30 @@ extern "C" NTSTATUS DriverEntry(
     g_NetAudioVSState.sample_rate = 48000;
     g_NetAudioVSState.tx_channels = 2;
     g_NetAudioVSState.rx_channels = 2;
+    ExInitializeFastMutex(&g_NetAudioVSState.exchange_mutex);
 
-    NTSTATUS status = g_NetAudioVSState.tx_ring.Initialize(NETAUDIOVS_RING_CAPACITY_FRAMES, 192U);
-    if (!NT_SUCCESS(status)) return status;
-    status = g_NetAudioVSState.rx_ring.Initialize(NETAUDIOVS_RING_CAPACITY_FRAMES, 192U);
-    if (!NT_SUCCESS(status)) {
-        g_NetAudioVSState.tx_ring.Destroy();
-        return status;
+    const SIZE_T scratchBytes = static_cast<SIZE_T>(NETAUDIOVS_WDM_MAX_FRAMES) * 2 * sizeof(INT32);
+    g_NetAudioVSState.exchange_scratch = static_cast<INT32*>(
+        ExAllocatePool2(POOL_FLAG_NON_PAGED, scratchBytes, NETAUDIOVS_POOL_TAG));
+    if (!g_NetAudioVSState.exchange_scratch) return STATUS_INSUFFICIENT_RESOURCES;
+
+    NTSTATUS status = STATUS_SUCCESS;
+    for (ULONG p = 0; p < kWdmPairCount; ++p) {
+        status = g_NetAudioVSState.tx_rings[p].Initialize(NETAUDIOVS_RING_CAPACITY_FRAMES, 192U);
+        if (!NT_SUCCESS(status)) {
+            DestroyAllRings();
+            return status;
+        }
+        status = g_NetAudioVSState.rx_rings[p].Initialize(NETAUDIOVS_RING_CAPACITY_FRAMES, 192U);
+        if (!NT_SUCCESS(status)) {
+            DestroyAllRings();
+            return status;
+        }
     }
 
     status = PcInitializeAdapterDriver(DriverObject, RegistryPath, AddDevice);
     if (!NT_SUCCESS(status)) {
-        g_NetAudioVSState.tx_ring.Destroy();
-        g_NetAudioVSState.rx_ring.Destroy();
+        DestroyAllRings();
         return status;
     }
 

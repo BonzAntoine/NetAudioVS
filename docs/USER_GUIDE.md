@@ -32,7 +32,7 @@
 2. Select the components you need:
    - **`NetAudioVS Control Panel, WASAPI Bridge & AES67 Daemon` (Required):** Installs the core app and daemon into `C:\Program Files\NetAudioVS\`.
    - **`NetAudioVS ASIO Driver`:** For DAWs (Reaper, Cubase, Studio One, Adobe Audition, etc.). **Works without Windows Test Mode.**
-   - **`NetAudioVS WDM WaveRT Driver`:** Creates virtual *NetAudioVS Speakers* and *NetAudioVS Line* endpoints in Windows Sound Settings (for browsers, YouTube, OBS, Zoom, etc.).
+   - **`NetAudioVS WDM WaveRT Driver`:** Creates 8 stereo pairs of virtual endpoints (**`NetAudioVS (Ch 1-2)`** through **`NetAudioVS (Ch 15-16)`** for Playback & Recording) in Windows Sound Settings (for browsers, YouTube, OBS, ProPresenter, Zoom, etc.).
    - **`Create Desktop/Start Menu Shortcuts & Allow Firewall`:** Creates shortcuts and automatically adds the Windows Firewall inbound rule for `netaudiovs.exe`.
 3. Click **Install** and wait for completion.
 
@@ -90,7 +90,7 @@ Dante-Controller-style crosspoint routing matrix:
 2. **NETWORK**
    - Select the **Ethernet interface** connected to the audio LAN, plus a **Refresh** button.
 3. **AUDIO (`AUDIO & WINDOWS BRIDGES`)**
-   - **`Channels (TX × RX)`:** Choose symmetric channel count preset: **`2x2`**, **`4x4`**, **`8x8`**, **`16x16`**, **`32x32`**, or **`64x64`**.
+   - **`Channels (TX × RX)`:** Choose symmetric channel count preset: **`2x2`**, **`4x4`**, **`8x8`**, **`16x16`**, **`32x32`**, **`48x48`**, or **`64x64`**.
    - **`Latency`:** Network jitter buffer: **`4 ms`**, **`6 ms`**, or **`10 ms`** (`4 ms` for clean wired LAN; raise to `6–10 ms` on busier networks).
    - **`WASAPI In (TX)` *(Windows only)*:**
      - `None (WDM / ASIO only)`: Captures TX only from WDM or ASIO.
@@ -160,7 +160,7 @@ Real-time per-channel peak meters (`-60..0 dBFS`: green -> yellow -> red on clip
 
 ### Scenario D: Capturing Browser / YouTube / Zoom Audio on Windows
 - **With Test Mode ON & WDM installed:**
-  - Set Windows Sound Output to **`NetAudioVS Speakers`** (or record from **`NetAudioVS Line`**).
+  - Set Windows Sound Output to **`NetAudioVS (Ch 1-2)`** (or any pair up to **`Ch 15-16`**) for playback, or record from the corresponding **`NetAudioVS (Ch ...)`** input endpoint.
 - **Without Test Mode (WDM not installed):**
   - Keep Windows playback on your normal speakers/headset, then set **`WASAPI In (TX)` -> `Loopback: Default Playback`** (or `Loopback: Speakers ...`) in NetAudioVS. System audio is captured directly into AES67 TX.
 

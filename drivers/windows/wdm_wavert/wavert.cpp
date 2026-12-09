@@ -10,7 +10,7 @@ enum WavePin {
 };
 
 constexpr ULONG kDefaultSampleRate = 48000;
-constexpr ULONG kMaxChannels = NETAUDIOVS_WDM_MAX_CHANNELS;
+constexpr ULONG kMaxChannels = 2; // Each WaveRT subdevice is a dedicated stereo pair (Ch 1-2 .. Ch 15-16)
 
 // Discrete 32-bit and 16-bit PCM ranges at 48 kHz (Windows Audio Engine shared-mode
 // requires 16-bit or 32-bit containers; 24-bit packed is not supported as mix format).
@@ -235,6 +235,7 @@ private:
 
     CNetAudioVSWaveRT* miniport_ = nullptr;
     PPORTWAVERTSTREAM port_stream_ = nullptr;
+    ULONG pair_index_ = 0;
     BOOLEAN capture_ = FALSE;
     KSSTATE state_ = KSSTATE_STOP;
 
@@ -271,13 +272,16 @@ private:
 class CNetAudioVSWaveRT : public IMiniportWaveRT, public CUnknown {
 public:
     DECLARE_STD_UNKNOWN();
-    DEFINE_STD_CONSTRUCTOR(CNetAudioVSWaveRT);
+    CNetAudioVSWaveRT(PUNKNOWN UnknownOuter, ULONG PairIndex = 0)
+        : CUnknown(UnknownOuter), pair_index_(PairIndex < kWdmPairCount ? PairIndex : 0) {}
     ~CNetAudioVSWaveRT() override = default;
 
+    ULONG PairIndex() const { return pair_index_; }
     IMP_IMiniportWaveRT;
 
 private:
     PPORTWAVERT port_ = nullptr;
+    ULONG pair_index_ = 0;
 };
 
 // ------------------------------------------------ CNetAudioVSWaveRTStream --
@@ -304,8 +308,10 @@ CNetAudioVSWaveRTStream::~CNetAudioVSWaveRTStream() {
     if (state_ == KSSTATE_RUN) {
         if (capture_) {
             InterlockedDecrement(&g_NetAudioVSState.capture_active);
+            InterlockedDecrement(&g_NetAudioVSState.pair_capture_active[pair_index_]);
         } else {
             InterlockedDecrement(&g_NetAudioVSState.render_active);
+            InterlockedDecrement(&g_NetAudioVSState.pair_render_active[pair_index_]);
         }
     }
     if (buffer_ && mdl_) {
@@ -357,6 +363,7 @@ NTSTATUS CNetAudioVSWaveRTStream::Init(
 
     miniport_ = Miniport;
     miniport_->AddRef();
+    pair_index_ = Miniport->PairIndex();
     port_stream_ = PortStream;
     port_stream_->AddRef();
     capture_ = Capture;
@@ -402,13 +409,15 @@ STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRTStream::SetState(_In_ KSSTATE State) {
         total_frames_ = 0;
         bytes_since_notify_ = 0;
         if (capture_) {
-            if (InterlockedIncrement(&g_NetAudioVSState.capture_active) == 1) {
-                g_NetAudioVSState.rx_ring.Reset();
+            InterlockedIncrement(&g_NetAudioVSState.capture_active);
+            if (InterlockedIncrement(&g_NetAudioVSState.pair_capture_active[pair_index_]) == 1) {
+                g_NetAudioVSState.rx_rings[pair_index_].Reset();
             }
             InterlockedExchange(&g_NetAudioVSState.rx_channels, channels_);
         } else {
-            if (InterlockedIncrement(&g_NetAudioVSState.render_active) == 1) {
-                g_NetAudioVSState.tx_ring.Reset();
+            InterlockedIncrement(&g_NetAudioVSState.render_active);
+            if (InterlockedIncrement(&g_NetAudioVSState.pair_render_active[pair_index_]) == 1) {
+                g_NetAudioVSState.tx_rings[pair_index_].Reset();
             }
             InterlockedExchange(&g_NetAudioVSState.tx_channels, channels_);
         }
@@ -431,8 +440,10 @@ STDMETHODIMP_(NTSTATUS) CNetAudioVSWaveRTStream::SetState(_In_ KSSTATE State) {
         }
         if (capture_) {
             InterlockedDecrement(&g_NetAudioVSState.capture_active);
+            InterlockedDecrement(&g_NetAudioVSState.pair_capture_active[pair_index_]);
         } else {
             InterlockedDecrement(&g_NetAudioVSState.render_active);
+            InterlockedDecrement(&g_NetAudioVSState.pair_render_active[pair_index_]);
         }
     }
 
@@ -690,12 +701,12 @@ void CNetAudioVSWaveRTStream::TransferRenderFrames(ULONG frames) {
         if (offset >= buffer_bytes_) offset = 0;
     }
     dma_offset_bytes_ = offset;
-    g_NetAudioVSState.tx_ring.PushFrames(scratch_frames_, frames, ch);
+    g_NetAudioVSState.tx_rings[pair_index_].PushFrames(scratch_frames_, frames, ch);
 }
 
 void CNetAudioVSWaveRTStream::TransferCaptureFrames(ULONG frames) {
     const USHORT ch = channels_;
-    g_NetAudioVSState.rx_ring.PullFrames(scratch_frames_, frames, ch);
+    g_NetAudioVSState.rx_rings[pair_index_].PullFrames(scratch_frames_, frames, ch);
     ULONG offset = dma_offset_bytes_;
     for (ULONG f = 0; f < frames; ++f) {
         for (USHORT c = 0; c < ch; ++c) {
@@ -901,8 +912,17 @@ NTSTATUS CreateMiniportWaveRT(
     _Out_ PUNKNOWN* Unknown,
     _In_  REFCLSID  ClassId,
     _In_opt_ PUNKNOWN UnknownOuter,
-    _In_  POOL_TYPE PoolType
+    _In_  POOL_TYPE PoolType,
+    _In_  ULONG     PairIndex
 ) {
     UNREFERENCED_PARAMETER(ClassId);
-    STD_CREATE_BODY_WITH_TAG_(CNetAudioVSWaveRT, Unknown, UnknownOuter, PoolType, NETAUDIOVS_POOL_TAG, PMINIPORTWAVERT);
+    if (!Unknown) return STATUS_INVALID_PARAMETER;
+    auto* obj = new(PoolType, NETAUDIOVS_POOL_TAG) CNetAudioVSWaveRT(UnknownOuter, PairIndex);
+    if (!obj) {
+        *Unknown = nullptr;
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    *Unknown = PUNKNOWN(PMINIPORTWAVERT(obj));
+    (*Unknown)->AddRef();
+    return STATUS_SUCCESS;
 }
