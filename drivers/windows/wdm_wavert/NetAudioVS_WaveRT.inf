@@ -105,10 +105,19 @@ AddReg=NetAudioVS.Wave1.AddReg
 HKR,,FriendlyName,,%NetAudioVS.Wave1.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
 [NetAudioVS.Topology1.Interface]
-AddReg=NetAudioVS.Topology1.AddReg,NetAudioVS.OEM.AddReg
+AddReg=NetAudioVS.Topology1.AddReg,NetAudioVS.Topology1.OEM
 [NetAudioVS.Topology1.AddReg]
 HKR,,FriendlyName,,%NetAudioVS.Topology1.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology1.OEM]
+HKR,"EP\0",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_SPEAKER%
+HKR,"EP\0",%PKEY_Device_DeviceDesc%,,"NetAudioVS TX1-2"
+HKR,"EP\0",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\0",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
+HKR,"EP\1",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_LINE_CONNECTOR%
+HKR,"EP\1",%PKEY_Device_DeviceDesc%,,"NetAudioVS RX1-2"
+HKR,"EP\1",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\1",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
 
 [NetAudioVS.Wave2.Interface]
 AddReg=NetAudioVS.Wave2.AddReg
@@ -116,10 +125,19 @@ AddReg=NetAudioVS.Wave2.AddReg
 HKR,,FriendlyName,,%NetAudioVS.Wave2.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
 [NetAudioVS.Topology2.Interface]
-AddReg=NetAudioVS.Topology2.AddReg,NetAudioVS.OEM.AddReg
+AddReg=NetAudioVS.Topology2.AddReg,NetAudioVS.Topology2.OEM
 [NetAudioVS.Topology2.AddReg]
 HKR,,FriendlyName,,%NetAudioVS.Topology2.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology2.OEM]
+HKR,"EP\0",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_SPEAKER%
+HKR,"EP\0",%PKEY_Device_DeviceDesc%,,"NetAudioVS TX3-4"
+HKR,"EP\0",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\0",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
+HKR,"EP\1",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_LINE_CONNECTOR%
+HKR,"EP\1",%PKEY_Device_DeviceDesc%,,"NetAudioVS RX3-4"
+HKR,"EP\1",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\1",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
 
 [NetAudioVS.Wave3.Interface]
 AddReg=NetAudioVS.Wave3.AddReg
@@ -127,10 +145,19 @@ AddReg=NetAudioVS.Wave3.AddReg
 HKR,,FriendlyName,,%NetAudioVS.Wave3.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
 [NetAudioVS.Topology3.Interface]
-AddReg=NetAudioVS.Topology3.AddReg,NetAudioVS.OEM.AddReg
+AddReg=NetAudioVS.Topology3.AddReg,NetAudioVS.Topology3.OEM
 [NetAudioVS.Topology3.AddReg]
 HKR,,FriendlyName,,%NetAudioVS.Topology3.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology3.OEM]
+HKR,"EP\0",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_SPEAKER%
+HKR,"EP\0",%PKEY_Device_DeviceDesc%,,"NetAudioVS TX5-6"
+HKR,"EP\0",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\0",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
+HKR,"EP\1",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_LINE_CONNECTOR%
+HKR,"EP\1",%PKEY_Device_DeviceDesc%,,"NetAudioVS RX5-6"
+HKR,"EP\1",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\1",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
 
 [NetAudioVS.Wave4.Interface]
 AddReg=NetAudioVS.Wave4.AddReg
@@ -138,10 +165,19 @@ AddReg=NetAudioVS.Wave4.AddReg
 HKR,,FriendlyName,,%NetAudioVS.Wave4.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
 [NetAudioVS.Topology4.Interface]
-AddReg=NetAudioVS.Topology4.AddReg,NetAudioVS.OEM.AddReg
+AddReg=NetAudioVS.Topology4.AddReg,NetAudioVS.Topology4.OEM
 [NetAudioVS.Topology4.AddReg]
 HKR,,FriendlyName,,%NetAudioVS.Topology4.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology4.OEM]
+HKR,"EP\0",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_SPEAKER%
+HKR,"EP\0",%PKEY_Device_DeviceDesc%,,"NetAudioVS TX7-8"
+HKR,"EP\0",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\0",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
+HKR,"EP\1",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_LINE_CONNECTOR%
+HKR,"EP\1",%PKEY_Device_DeviceDesc%,,"NetAudioVS RX7-8"
+HKR,"EP\1",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\1",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
 
 [NetAudioVS.Wave5.Interface]
 AddReg=NetAudioVS.Wave5.AddReg
@@ -149,10 +185,19 @@ AddReg=NetAudioVS.Wave5.AddReg
 HKR,,FriendlyName,,%NetAudioVS.Wave5.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
 [NetAudioVS.Topology5.Interface]
-AddReg=NetAudioVS.Topology5.AddReg,NetAudioVS.OEM.AddReg
+AddReg=NetAudioVS.Topology5.AddReg,NetAudioVS.Topology5.OEM
 [NetAudioVS.Topology5.AddReg]
 HKR,,FriendlyName,,%NetAudioVS.Topology5.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology5.OEM]
+HKR,"EP\0",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_SPEAKER%
+HKR,"EP\0",%PKEY_Device_DeviceDesc%,,"NetAudioVS TX9-10"
+HKR,"EP\0",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\0",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
+HKR,"EP\1",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_LINE_CONNECTOR%
+HKR,"EP\1",%PKEY_Device_DeviceDesc%,,"NetAudioVS RX9-10"
+HKR,"EP\1",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\1",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
 
 [NetAudioVS.Wave6.Interface]
 AddReg=NetAudioVS.Wave6.AddReg
@@ -160,10 +205,19 @@ AddReg=NetAudioVS.Wave6.AddReg
 HKR,,FriendlyName,,%NetAudioVS.Wave6.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
 [NetAudioVS.Topology6.Interface]
-AddReg=NetAudioVS.Topology6.AddReg,NetAudioVS.OEM.AddReg
+AddReg=NetAudioVS.Topology6.AddReg,NetAudioVS.Topology6.OEM
 [NetAudioVS.Topology6.AddReg]
 HKR,,FriendlyName,,%NetAudioVS.Topology6.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology6.OEM]
+HKR,"EP\0",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_SPEAKER%
+HKR,"EP\0",%PKEY_Device_DeviceDesc%,,"NetAudioVS TX11-12"
+HKR,"EP\0",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\0",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
+HKR,"EP\1",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_LINE_CONNECTOR%
+HKR,"EP\1",%PKEY_Device_DeviceDesc%,,"NetAudioVS RX11-12"
+HKR,"EP\1",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\1",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
 
 [NetAudioVS.Wave7.Interface]
 AddReg=NetAudioVS.Wave7.AddReg
@@ -171,10 +225,19 @@ AddReg=NetAudioVS.Wave7.AddReg
 HKR,,FriendlyName,,%NetAudioVS.Wave7.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
 [NetAudioVS.Topology7.Interface]
-AddReg=NetAudioVS.Topology7.AddReg,NetAudioVS.OEM.AddReg
+AddReg=NetAudioVS.Topology7.AddReg,NetAudioVS.Topology7.OEM
 [NetAudioVS.Topology7.AddReg]
 HKR,,FriendlyName,,%NetAudioVS.Topology7.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology7.OEM]
+HKR,"EP\0",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_SPEAKER%
+HKR,"EP\0",%PKEY_Device_DeviceDesc%,,"NetAudioVS TX13-14"
+HKR,"EP\0",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\0",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
+HKR,"EP\1",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_LINE_CONNECTOR%
+HKR,"EP\1",%PKEY_Device_DeviceDesc%,,"NetAudioVS RX13-14"
+HKR,"EP\1",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\1",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
 
 [NetAudioVS.Wave8.Interface]
 AddReg=NetAudioVS.Wave8.AddReg
@@ -182,10 +245,19 @@ AddReg=NetAudioVS.Wave8.AddReg
 HKR,,FriendlyName,,%NetAudioVS.Wave8.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
 [NetAudioVS.Topology8.Interface]
-AddReg=NetAudioVS.Topology8.AddReg,NetAudioVS.OEM.AddReg
+AddReg=NetAudioVS.Topology8.AddReg,NetAudioVS.Topology8.OEM
 [NetAudioVS.Topology8.AddReg]
 HKR,,FriendlyName,,%NetAudioVS.Topology8.szPname%
 HKR,,CLSID,,%Proxy.CLSID%
+[NetAudioVS.Topology8.OEM]
+HKR,"EP\0",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_SPEAKER%
+HKR,"EP\0",%PKEY_Device_DeviceDesc%,,"NetAudioVS TX15-16"
+HKR,"EP\0",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\0",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
+HKR,"EP\1",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_LINE_CONNECTOR%
+HKR,"EP\1",%PKEY_Device_DeviceDesc%,,"NetAudioVS RX15-16"
+HKR,"EP\1",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
+HKR,"EP\1",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
 
 [NetAudioVS.OEM.AddReg]
 HKR,"EP\0",%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_ANY%
@@ -284,6 +356,9 @@ KSCATEGORY_RENDER="{65E8773E-8F56-11D0-A3B9-00A0C9223196}"
 KSCATEGORY_CAPTURE="{65E8773D-8F56-11D0-A3B9-00A0C9223196}"
 KSCATEGORY_TOPOLOGY="{DDA54A40-1E4C-11D1-A050-405705C10000}"
 KSNODETYPE_ANY="{00000000-0000-0000-0000-000000000000}"
+KSNODETYPE_SPEAKER="{DFF21CE1-F70F-11D0-B917-00A0C9223196}"
+KSNODETYPE_LINE_CONNECTOR="{DFF21FE3-F70F-11D0-B917-00A0C9223196}"
+PKEY_Device_DeviceDesc="{a45c254e-df1c-4efd-8020-67d146a850e0},2"
 PKEY_AudioEndpoint_Association="{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},2"
 PKEY_AudioEndpoint_Supports_EventDriven_Mode="{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},7"
 PKEY_AudioEngine_OEMFormat="{E4870E26-3CC5-4CD2-BA46-CA0A9A70ED04},3"

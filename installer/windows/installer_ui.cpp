@@ -361,7 +361,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                    16, 172, 508, 170, ID_LOG);
         g_btnInstall = mk(L"BUTTON", L"Install", BS_DEFPUSHBUTTON, 344, 354, 86, 28, ID_BTN_INSTALL);
         g_btnClose = mk(L"BUTTON", L"Close", 0, 438, 354, 86, 28, ID_BTN_CLOSE);
-        append_log(L"Ready to install NetAudioVS.\r\n");
+        append_log(L"Ready to install NetAudioVS v0.4.0.\r\n");
         return 0;
     }
     case WM_COMMAND: {
@@ -453,7 +453,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int show) {
     RegisterClassW(&wc);
 
     g_wnd = CreateWindowExW(
-        0, wc.lpszClassName, L"NetAudioVS Setup (x64)",
+        0, wc.lpszClassName, L"NetAudioVS v0.4.0 Setup (x64)",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, 556, 430,
         nullptr, nullptr, inst, nullptr);
