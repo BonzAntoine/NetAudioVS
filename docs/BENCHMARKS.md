@@ -97,10 +97,11 @@ Example `--out bench_results.md` output:
 
 | Component | Windows Node (`NetAudioVS-Win`) | macOS Peer (`NetAudioVS-Mac`) |
 | :--- | :--- | :--- |
-| **OS** | Microsoft Windows 10 Pro (x64) | macOS 12+ (Intel `x86_64`) |
-| **CPU** | 11th Gen Intel Core i7-1165G7 @ 2.80 GHz | Intel Mac |
+| **Machine** | ASUS VivoBook `X421EQY_K413EQ` | Apple MacBook Pro `A1708` (13-inch, Intel `x86_64`) |
+| **OS** | Microsoft Windows 10 Pro (x64) | macOS 12+ (`x86_64`) |
+| **CPU** | 11th Gen Intel Core i7-1165G7 @ 2.80 GHz | Dual-Core Intel Core (A1708) |
 | **RAM** | 8 GB (7.7 GB usable) | — |
-| **Network Adapter** | TP-LINK Gigabit Ethernet USB Adapter (USB 3.0 Root Hub, 1 Gbps Full-Duplex) | Wired Gigabit Ethernet |
+| **Network Adapter** | TP-LINK Gigabit Ethernet USB Adapter (`USB\VID_2357&PID_0601`, Microsoft driver `10.5.920.2015`) on `USB 3.0 Root Hub`, `1 Gbps` Full-Duplex | Wired Gigabit Ethernet via USB-C adapter |
 | **PTPv2 Role** | Follower (`LOCKED`) | Leader (`--ptp-leader`) |
 | **Audio Format** | 48,000 Hz, L24 PCM, 1 ms packet time, 8 ch per AES67 flow | 48,000 Hz, L24 PCM, 1 ms packet time |
 
@@ -116,4 +117,4 @@ Example `--out bench_results.md` output:
 ### Key Technical Findings
 1. **`32×32 @ 4 ms` is rock-solid over USB 3.0 Gigabit Ethernet:** Sustained **`3,996 pkt/s`** (`37.21 Mbps`) TX and **`1,182,140`** RX packets over 5 minutes with **`0` packet loss**, `100.0%` PTP lock (`365.8 µs` average offset), and only 1 late tick in 302 seconds — exceeding the `32×32` channel limit of a Midas M32 + DN32-DANTE.
 2. **Engine optimization impact:** Switching hot-path counters to lock-free atomics, increasing `SO_RCVBUF` to `2 MB` per RX route, and elevating RX/PTP thread priorities reduced `64×64` `late_ticks` by ~**16×** (`10,351` → `612–634`) and stabilized PTP lock at **`100.0%`**.
-3. **USB Ethernet NIC saturation at `64×64` bidirectional:** While TX-only `64 ch` sustains full **`7,999.6 pkt/s` (`74.49 Mbps`, `0` late)**, simultaneous `64×64` bidirectional traffic (`8 TX + 8 RX` flows = `16,000 pkt/s`) saturates the USB 3.0 Ethernet adapter/driver I/O, capping TX around `3,058 pkt/s` and dropping RX packets. A built-in PCIe Gigabit NIC is recommended for sustained `64×64` bidirectional loads.
+3. **USB Ethernet NIC saturation at `64×64` bidirectional:** While TX-only `64 ch` sustains full **`7,999.6 pkt/s` (`74.49 Mbps`, `0` late)** and the MacBook Pro `A1708` peer actually transmitted **`7,990.7 pkt/s`** (`1,990,189 + 422,999` packets over `302 s`), simultaneous `64×64` bidirectional traffic (`8 TX + 8 RX` flows = `16,000 pkt/s`) saturates the Windows TP-LINK USB 3.0 Ethernet adapter/inbox driver (`10.5.920.2015`), capping Windows TX at `3,058 pkt/s` and dropping RX packets. A built-in PCIe/Thunderbolt Gigabit NIC is recommended for sustained `64×64` bidirectional loads.
