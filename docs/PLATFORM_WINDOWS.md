@@ -1,7 +1,6 @@
 # Windows 10 Development & Installation Guide (ASIO & WDM/WaveRT)
 
-> **Current status:** Windows x64 core/CLI and ASIO DLL are built and tested. The WDM/WaveRT kernel driver is **not yet implemented** in this baseline document; the section below describes future design requirements rather than an install-ready binary. ASIO requires the separate Steinberg SDK, whose license is not bundled.
->
+> **Current status (`v0.4.1`):** Windows x64 Control Panel (`NetAudioVSControl.exe`), CLI daemon (`netaudiovs.exe`), ASIO driver (`NetAudioVS_ASIO.dll`), kernel WDM/WaveRT driver (`NetAudioVS_WaveRT.sys`), and standalone installer (`dist/NetAudioVS-Setup.exe`) are all implemented, signed (Test Signing), passing `ctest` (4/4), and verified live with Midas M32 + DN32-DANTE. ASIO requires the separate Steinberg SDK, whose license is not bundled.
 
 This document describes the architecture, build prerequisites, and driver signing procedure for **Windows 10 (x64)** so NetAudioVS can support both **ASIO** (for DAWs) and **WDM/WaveRT** (for system-wide Windows audio such as OBS, Zoom, browsers, etc.).
 
@@ -39,7 +38,7 @@ For accurate `1 ms` RTP packet pacing in the Windows daemon TX thread:
 - Source: `drivers/windows/asio/NetAudioVSAsioDriver.cpp` (COM `IASIO`, Int32 LSB, 48 kHz, 64–4096 frames).
 - Audio flows through `ShmBridge` to the `netaudiovs run` daemon; the daemon must be running first, otherwise `ASIOInit` fails with "daemon not running".
 - Automated verification: `tests/test_asio_driver.cpp` loads the DLL, allocates buffers, and verifies TX/RX audio actually transfers across shared memory (`ctest`).
-- Not yet tested in a real DAW (Cubase/Reaper) or with Midas M32 hardware.
+- Verified: `tests/test_asio_driver.cpp` passes in `ctest` and bidirectional AES67 audio with Midas M32 + DN32-DANTE is verified live.
 
 ### Registering the ASIO DLL
 Open Command Prompt as **Administrator**:
@@ -57,14 +56,15 @@ drivers\windows\asio\unregister_asio.cmd
 
 ---
 
-## 3. Windows WDM / WaveRT Virtual Audio Driver (`drivers/windows/wdm_wavert/`) — Design Notes
+## 3. Windows WDM / WaveRT Virtual Audio Driver (`drivers/windows/wdm_wavert/`)
 
-> **Status: not yet implemented in this note.** Earlier baseline without `.sys` or WaveRT `.inf` sources. Treat this section as design notes for that effort rather than a pre-installed package guide.
+> **Status (`v0.4.1`): Implemented & Verified.**
 
 ### How It Works
-- Uses the **PortCls WaveRT Miniport** model (`portcls.sys`) based on the official Windows Driver Kit sample (`SYSVAD` / Virtual Audio Device).
-- Creates virtual Playback (virtual Speakers → TX to network) and Capture (virtual Microphone/Line ← RX from network) devices visible in **Windows Sound Settings** and all WDM/WASAPI/MME applications.
-- Audio exchange between kernel `.sys` and the user-space `netaudiovs.exe` daemon uses mapped cyclic buffers or `DeviceIoControl` (*inverted call* / shared section).
+- Uses the **PortCls WaveRT Miniport** model (`portcls.sys`) with 8 independent stereo subdevice pairs (`Wave1`/`Topology1` through `Wave8`/`Topology8`).
+- Creates 8 Playback endpoints (**`NetAudioVS TX1-2`** through **`NetAudioVS TX15-16`**) and 8 Recording endpoints (**`NetAudioVS RX1-2`** through **`NetAudioVS RX15-16`**) visible in **Windows Sound Settings** and all WDM/WASAPI/MME applications.
+- Audio exchange between the kernel `.sys` driver and the user-space `netaudiovs.exe` daemon uses `IOCTL_NETAUDIOVS_EXCHANGE_AUDIO` over per-pair Q31 PCM kernel ring buffers (`WdmBridge`).
+- Build & sign with `drivers\windows\wdm_wavert\build_wdm.cmd` and `sign_and_install_wdm.cmd`, or package everything into `dist\NetAudioVS-Setup.exe` via `installer\windows\build_installer.cmd`.
 
 ### Build Prerequisites
 1. **Visual Studio 2022**

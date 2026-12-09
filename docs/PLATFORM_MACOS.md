@@ -54,7 +54,9 @@ NetAudioVS.driver/
 - Xcode Command Line Tools (`clang++`, `CoreAudio.framework`, `CoreFoundation.framework`)
 - `cmake` ≥ 3.16
 
-### Build Steps (once all source targets are ready)
+> **Current status (`v0.4.1`):** `NetAudioVS.driver` and `NetAudioVS.app` build as Universal Binaries (`x86_64;arm64`) and are verified live on **Intel macOS** (including bidirectional `16×16` AES67 streaming with Windows). **Apple Silicon (`arm64`)** and live `macOS ↔ M32` testing are not yet verified.
+
+### Build Steps
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j

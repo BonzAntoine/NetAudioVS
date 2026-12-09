@@ -114,7 +114,7 @@ Dante-Controller-style crosspoint routing matrix:
 Real-time per-channel peak meters (`-60..0 dBFS`: green -> yellow -> red on clip) for every active channel (`1..N`):
 - **`TX` column:** Audio entering NetAudioVS and being transmitted to the network.
 - **`RX` column:** Audio received from the network and routed to local outputs/drivers.
-- In `64x64` mode, the panel splits into 2 columns (`1–32` and `33–64`) so all 64 channels remain visible without scrolling.
+- In `48x48` and `64x64` modes, the panel splits into 2 columns (`1–32` and `33–48` / `33–64`) so all channels remain visible without scrolling.
 
 ---
 
@@ -216,7 +216,7 @@ Use the **LEVEL METERS (`TX` & `RX`)** and the **CLOCK & STATUS** telemetry line
 | **Dropouts / clicks** | `lost > 0` or `ptp=FREE` | Wi-Fi or bad Ethernet cable, or unsynced clocks. Use wired Ethernet, verify one `LEADER` and others `LOCKED`, or raise **Latency** to `6 ms` / `10 ms`. |
 | **Distortion / clipping** | `tx_clip > 0`, `rx_clip > 0`, or red peak bars | Source level exceeds `0 dBFS`. Lower output gain/volume in the DAW or source app. |
 | **Dante mixer TX missing in Matrix** | Matrix is empty | **AES67 Mode** is not enabled on the Dante card, or the mixer flow is standard Dante unicast instead of an **AES67 Multicast Flow**. |
-| **WDM Device Code 52 in Device Manager** | *NetAudioVS Speakers* missing | Windows Test Mode is OFF (`testsigning off`). Re-enable Test Mode + reboot for WDM, or use ASIO/WASAPI. |
+| **WDM Device Code 52 in Device Manager** | *NetAudioVS TX1-2..15-16* missing | Windows Test Mode is OFF (`testsigning off`). Re-enable Test Mode + reboot for WDM, or use ASIO/WASAPI. |
 
 ---
 

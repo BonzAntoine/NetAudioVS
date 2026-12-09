@@ -14,46 +14,41 @@ This document tracks the current implementation status of each module in the **N
 | **Core** | `include/dvs/ptp_clock.hpp`, `src/core/ptp_clock.cpp` | **Present** | PTPv2 Domain 0 parser, two-step/one-step follower servo, leader fallback. |
 | **Core** | `include/dvs/sap_sdp.hpp`, `src/core/sap_sdp.cpp` | **Present** | SAP `239.255.255.255:9875` & AES67 SDP parser/builder. |
 | **Core** | `include/dvs/rtp_audio.hpp`, `src/core/rtp_audio.cpp` | **Present** | RTP L16/L24/L32 codec & RTP-timestamp-based `JitterBuffer`. |
-| **Core** | `include/dvs/shm_bridge.hpp`, `src/core/shm_bridge.cpp` | **Done (POSIX)** | `shm_open` + `fchmod 0666`, header + 200 ms float32 TX/RX rings. Windows side (`Local\NetAudioVSShmV1`) is still a stub. |
-| **Core** | `include/dvs/aes67_engine.hpp`, `src/core/aes67_engine.cpp` | **Updated** | 1 ms threads: TX from SHM/test-tone → RTP multicast, per-route RX thread → `JitterBuffer` → SHM. TX automatically splits into 8 ch flows (`plan_tx_flows`); `set_rx_follow()` auto-subscribes to SAP streams. |
-| **CLI** | `src/cli/main.cpp` | **Updated** | `interfaces`, `discover`, `run --tone/--tx-flow/--rx-route/--rx-follow/--seconds`. Without `--tx-flow`, 32 ch automatically splits into 4 flows. |
-| **Tests** | `tests/test_aes67.cpp` | **Present & passing** | Covers PTP, SAP/SDP, RTP L16/L24, `JitterBuffer`, `ShmBridge`, `plan_tx_flows` (8/20/32/64 ch). |
-| **macOS** | `drivers/macos_hal/` (`Info.plist`, `NetAudioVSPlugIn.cpp`, `install_macos_driver.sh`) | **Done (manual install required)** | 22-method `AudioServerPlugIn` + device/stream properties, `WriteMix`/`ReadInput` I/O over SHM. Verified in-process by `test_hal_plugin`. |
-| **macOS UI** | `apps/macos/main.swift`, `build_app.sh` | **Done (builds OK)** | SwiftUI panel: interface picker, TX/RX channels, latency, test tone, PTP status, Start/Stop running `netaudiovs run`. |
-| **Windows UI** | `apps/windows/main.cpp` | **Created & built on Windows x64** | Win32 panel for NIC selector, TX/RX channels, latency, tone, RX-follow, Start/Stop, and daemon logs. Not yet live-tested with M32. |
-| **Windows** | `drivers/windows/asio/` | **Created & tested on Windows x64** | ASIO COM DLL ↔ `ShmBridge`; `test_asio_driver` tests bidirectional audio flow. Not yet tested in a real DAW. |
-| **Windows** | `drivers/windows/wdm_wavert/` | **Not created yet** | No `.sys` source or `.inf` yet; requires PortCls/WaveRT implementation, WDK, signing, and device testing. |
+| **Core** | `include/dvs/shm_bridge.hpp`, `src/core/shm_bridge.cpp` | **Done (POSIX + Windows)** | `shm_open` + `fchmod 0666` on macOS/Linux; `CreateFileMappingA` (`Local\NetAudioVSShmV1`) on Windows; `session_id` re-attach, signal masks, and 10 Hz per-channel peak meters. |
+| **Core** | `include/dvs/aes67_engine.hpp`, `src/core/aes67_engine.cpp` | **Done** | 1 ms threads: TX from SHM/WDM/WASAPI/test-tone → RTP multicast, per-route RX thread → `JitterBuffer` → SHM/WDM/WASAPI. Auto-splits TX into 8-ch flows; `set_rx_follow()` auto-subscribes to SAP streams. |
+| **CLI** | `src/cli/main.cpp` | **Done** | `interfaces`, `discover`, `run` (`--tx/--rx/--latency/--tone/--rx-follow/--control`, etc.). |
+| **Tests** | `tests/test_aes67.cpp`, `test_wdm_contract.cpp`, `test_wasapi_bridge.cpp`, `drivers/windows/asio/test_asio_driver.cpp` | **4/4 Passing (Windows)** | Covers PTP, SAP/SDP, RTP L16/L24, `JitterBuffer`, `ShmBridge`, `plan_tx_flows`, WDM IOCTL contract, WASAPI bridge, and ASIO driver. |
+| **macOS** | `drivers/macos_hal/` (`Info.plist`, `NetAudioVSPlugIn.cpp`, `install_macos_driver.sh`) | **Done (Intel verified)** | `AudioServerPlugIn` (`2×2`–`64×64`), `WriteMix`/`ReadInput` over SHM, loaded by `coreaudiod`. |
+| **macOS UI** | `apps/macos/main.swift`, `build_app.sh` | **Done (Intel verified)** | SwiftUI 3-pane control panel (`2×2`–`64×64` incl. `48×48`), universal `x86_64;arm64` build. |
+| **Windows UI** | `apps/windows/main.cpp` | **Done & Live-Verified** | Native Win32 3-pane panel (Routing Matrix, Control Panel, Level Meters, WASAPI In/Loopback/Out). Live-tested with Midas M32 + DN32-DANTE and macOS. |
+| **Windows ASIO** | `drivers/windows/asio/` | **Done & Live-Verified** | ASIO COM DLL (`NetAudioVS_ASIO.dll`) ↔ `ShmBridge` up to `64×64`; `test_asio_driver` passing and live-tested. |
+| **Windows WDM** | `drivers/windows/wdm_wavert/` | **Done & Live-Verified** | Kernel PortCls WaveRT driver (`NetAudioVS_WaveRT.sys`) exposing 8 stereo pairs (`NetAudioVS TX1-2..15-16` & `RX1-2..15-16`) via `IOCTL_NETAUDIOVS_EXCHANGE_AUDIO` + Test Signing + `NetAudioVS-Setup.exe`. |
 
-> Latest validation on Windows x64: `build_windows.cmd` (MSVC, ASIO SDK 2.3.4) → core + `netaudiovs.exe` + `NetAudioVS_ASIO.dll`, `ctest` 2/2 passed (`test_aes67`, `test_asio_driver`). ASIO driver tested in-process over bidirectional shared memory; not yet tested in a real DAW or with Midas M32.
+> **Latest validation (`v0.4.1`):**
+> - **Windows x64:** `.\installer\windows\build_installer.cmd` → `ctest` **4/4 passed**, `NetAudioVS_WaveRT.sys` signed & loaded, standalone `dist/NetAudioVS-Setup.exe` built, and **Windows ↔ Midas M32 + DN32-DANTE** bidirectional AES67 + PTPv2 lock verified live.
+> - **macOS ↔ Windows:** Bidirectional `16×16` AES67 streaming & PTPv2 sync verified live on Intel macOS (`lost=0`).
 
 ---
 
-## 2. Next Execution Order
+## 2. Current Roadmap & Remaining Verification
 
-1. **Finish Core & CLI (Phase 1):**
-   - Implement `shm_bridge.{hpp,cpp}` and `aes67_engine.{hpp,cpp}`.
-   - Implement `src/cli/main.cpp` with:
-     - `interfaces` — list active NICs & IPs.
-     - `discover` — listen for SAP/SDP & PTPv2 on the LAN.
-     - `run` — run the engine (send 1 kHz test tone / SHM bridge to TX multicast `239.69.10.1` + receive flows from M32).
-   - `tests/test_aes67.cpp` is already present & passing for core modules; extend with `ShmBridge` and engine tests once implemented, then run `cmake -B build -DNETAUDIOVS_BUILD_MACOS_DRIVER=OFF && cmake --build build && ctest --test-dir build --output-on-failure`.
-2. **Initial Field Test with Midas M32 Live (Without System Driver):**
-   - Connect Mac to the DN32-DANTE LAN and run `netaudiovs` in test-tone mode.
-   - Verify the blue stream appears in **Dante Controller** and routes into M32 channels.
-   - Verify `netaudiovs` detects the AES67 multicast flow from M32 and `PtpClock` locks (`LOCKED`) to DN32-DANTE.
-3. **Finish macOS HAL Driver (Phase 2):**
-   - Create `drivers/macos_hal/Info.plist`, `NetAudioVSPlugIn.cpp`, and `install_macos_driver.sh`.
-   - Build target `NetAudioVSDriver` on macOS 12+, install to `/Library/Audio/Plug-Ins/HAL/`, and test multi-channel I/O in a DAW (Logic/Reaper).
-4. **Finish Windows 10 Modules (Phase 3):**
-   - Add `asio/` and `wdm_wavert/` driver sources along with `.inf` files and Visual Studio/WDK build instructions.
-   - Compile and test directly on the church Windows 10 PC.
+1. **Completed Milestones:**
+   - Phase 1: Core AES67 engine (`PTPv2`, `SAP/SDP`, `RTP`, `ShmBridge`, `WASAPI`, `WdmBridge`) and CLI (`netaudiovs`).
+   - Phase 2: macOS CoreAudio HAL driver (`NetAudioVS.driver`) and SwiftUI 3-pane Control Panel (`NetAudioVS.app`).
+   - Phase 3: Windows Win32 3-pane Control Panel, ASIO driver (`NetAudioVS_ASIO.dll`), 8-pair stereo WDM/WaveRT driver (`NetAudioVS_WaveRT.sys`), and standalone `NetAudioVS-Setup.exe`.
+2. **Remaining / Next Work:**
+   - **macOS Hardware Tests:** Live `macOS ↔ Midas M32 + DN32-DANTE` verification and **Apple Silicon (`arm64`)** runtime testing.
+   - **High-Channel Soak Test:** 30–60 minute **`64×64`** multitrack recording soak test across `4 ms` / `6 ms` / `10 ms`.
+   - **Long-Session Resilience:** Optional ASRC / micro-resampling clock-drift compensation and Windows/macOS auto-start + tray/menu-bar mode.
 
 ---
 
 ## 3. Verification Checklist
 
-- [ ] **Unit Tests (`ctest`):** All tests for PTPv2 parser, SAP/SDP, RTP L24/L16, `JitterBuffer`, and `ShmBridge` pass with zero warnings.
-- [ ] **PTPv2 Lock:** Offset stabilizes when connected to DN32-DANTE over a Gigabit switch (with EEE disabled).
-- [ ] **TX to M32:** Stream `239.69.10.1` appears blue in Dante Controller and clean audio reaches the Midas M32 Live.
-- [ ] **RX from M32:** AES67 Multicast Flow (with AES67 checked) from DN32-DANTE is discovered via SAP/SDP and arrives cleanly at DAW inputs on macOS/Windows.
-- [ ] **Buffer Resilience:** Test `4 ms`, `6 ms`, and `10 ms` latency options from `16×16` up to `64×64` channels without sustained xruns.
+- [x] **Unit Tests (`ctest`):** 4/4 passed on Windows (`test_aes67`, `test_wdm_contract`, `test_wasapi_bridge`, `test_asio_driver`).
+- [x] **PTPv2 Lock:** `LOCKED` to `DN-DANTE` Grandmaster (`00-1D-C1-...`) over wired Ethernet.
+- [x] **TX to M32:** Stream appears blue in Dante Controller and clean audio reaches Midas M32 Live (verified on Windows).
+- [x] **RX from M32:** AES67 Multicast Flow from `DN32-DANTE` discovered via SAP/SDP and received cleanly (verified on Windows).
+- [x] **Cross-Platform LAN (`Windows ↔ macOS`):** `16×16` bidirectional streaming verified (`lost=0`).
+- [ ] **macOS ↔ M32 & Apple Silicon (`arm64`):** Live verification on M-series Mac and physical M32 hardware.
+- [ ] **Buffer Resilience (`64×64` Soak):** Extended `64×64` multitrack recording test across `4 ms`, `6 ms`, and `10 ms` without sustained xruns.
