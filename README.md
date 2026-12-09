@@ -14,7 +14,7 @@
 
 ---
 
-NetAudioVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP PCM) virtual soundcard project designed for internal non-profit (church) use so **macOS (≥ 12)** and **Windows 10** computers can exchange multi-channel audio over Ethernet with Dante devices that support AES67 mode—specifically the **Midas M32 Live** with a **Klark Teknik DN32-DANTE (Audinate Brooklyn III)** expansion card.
+NetAudioVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP PCM) virtual soundcard project designed for internal non-profit (church) use so **macOS (≥ 12)** and **Windows 10/11** computers can exchange multi-channel audio over Ethernet with Dante devices that support AES67 mode—specifically the **Midas M32 Live** with a **Klark Teknik DN32-DANTE (Audinate Brooklyn III)** expansion card.
 
 > **Important — Protocol Scope & Limitations**
 > This project does **not** use or reverse-engineer Audinate's proprietary Dante protocol.
@@ -69,16 +69,16 @@ NetAudioVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP
 
 ---
 
-## Feature Targets (Equivalent to Basic DVS over AES67)
+## Features
 
-- **Channels:** Configurable up to **64×64 @ 48 kHz** (and local driver support up to 32×32 @ 96 kHz).
-- **Encoding:** 16-, 24-, or 32-bit PCM (AES67 wire format: L24 / L16).
+- **Channels:** Symmetric presets **`2×2`**, **`4×4`**, **`8×8`**, **`16×16`**, **`32×32`**, **`48×48`**, and **`64×64`** @ **48 kHz**.
+- **Encoding:** 16-, 24-, or 32-bit PCM (AES67 wire format: L24 / L16, 1 ms packet time).
 - **Latency Buffers:** **4 ms, 6 ms, 10 ms**.
-- **Flows:** Up to **16 flows** (max 8 channels per AES67 multicast flow for Brooklyn III compatibility).
+- **Flows:** Auto-split into **8-channel AES67 multicast flows** (e.g., `6 × 8 ch` for `48×48`, `8 × 8 ch` for `64×64`) for Dante Brooklyn III compatibility.
 - **Clocking:** **PTPv2 (IEEE 1588-2008) Domain 0** Follower + optional Leader fallback.
 - **Platforms:**
-  - **macOS ≥ 12 (Monterey):** CoreAudio HAL `AudioServerPlugIn` (user-space `.driver`, Universal Binary `x86_64;arm64`). *(Currently tested on Intel macOS only; **Apple Silicon has not been tested yet**.)*
-  - **Windows 10:** ASIO (user-space `.dll`) and WDM/WaveRT (kernel-mode `.sys` via WDK).
+  - **macOS ≥ 12 (Monterey+):** CoreAudio HAL `AudioServerPlugIn` (`NetAudioVS.driver`, Universal Binary `x86_64;arm64`, up to `64×64`) + native SwiftUI Control Panel (`NetAudioVS-v0.4.1-macOS.pkg`). *(Verified on Intel macOS; **Apple Silicon `arm64` runtime has not been tested on physical hardware yet** — M-series testers welcome!)*
+  - **Windows 10/11 (x64):** ASIO (`NetAudioVS_ASIO.dll`, up to `64×64`), WDM/WaveRT (`NetAudioVS_WaveRT.sys`, 8 stereo pairs **`NetAudioVS TX1-2..15-16`** & **`RX1-2..15-16`**), WASAPI bridge (`In` / `Loopback` / `Out`), and standalone installer (`NetAudioVS-v0.4.1-Win64-Setup.exe`).
 
 ---
 
@@ -123,7 +123,7 @@ See [CHANGELOG.md](CHANGELOG.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and 
   - **macOS (`≥ 12`, tested on Intel macOS):**
     - CoreAudio HAL `AudioServerPlugIn` (`drivers/macos_hal/NetAudioVS.driver`), loaded by `coreaudiod`.
     - Native SwiftUI Control Panel (`apps/macos/NetAudioVS.app`) built as Universal Binary (`x86_64;arm64`).
-    - Build & install: `cmake -S . -B build -DNETAUDIOVS_BUILD_MACOS_DRIVER=ON && cmake --build build && sudo ./drivers/macos_hal/install_macos_driver.sh && ./apps/macos/build_app.sh`.
+    - Build & package: `cmake -S . -B build -DNETAUDIOVS_BUILD_MACOS_DRIVER=ON && cmake --build build && ./apps/macos/build_app.sh && ./installer/macos/build_pkg.sh` (or install HAL manually with `sudo ./drivers/macos_hal/install_macos_driver.sh`).
   - **Windows (`10/11`, tested on x64):**
     - Native Win32 3-pane Control Panel (`apps/windows/NetAudioVSControl.exe`).
     - ASIO driver (`NetAudioVS_ASIO.dll`), kernel-mode WDM/WaveRT driver (`NetAudioVS_WaveRT.sys`), WASAPI bridge (`In` / `Loopback` / `Out`), and standalone installer (`dist/NetAudioVS-v0.4.1-Win64-Setup.exe`).
