@@ -447,6 +447,27 @@ static PFNCREATEINSTANCE g_WavePairCreators[kWdmPairCount] = {
     CreateMiniportWaveRTPair<7>
 };
 
+template <ULONG PairIdx>
+NTSTATUS CreateMiniportTopologyPair(
+    _Out_ PUNKNOWN* Unknown,
+    _In_  REFCLSID  ClassId,
+    _In_opt_ PUNKNOWN UnknownOuter,
+    _In_  POOL_TYPE PoolType
+) {
+    return CreateMiniportTopology(Unknown, ClassId, UnknownOuter, PoolType, PairIdx);
+}
+
+static PFNCREATEINSTANCE g_TopoPairCreators[kWdmPairCount] = {
+    CreateMiniportTopologyPair<0>,
+    CreateMiniportTopologyPair<1>,
+    CreateMiniportTopologyPair<2>,
+    CreateMiniportTopologyPair<3>,
+    CreateMiniportTopologyPair<4>,
+    CreateMiniportTopologyPair<5>,
+    CreateMiniportTopologyPair<6>,
+    CreateMiniportTopologyPair<7>
+};
+
 static const wchar_t* const kWaveNames[kWdmPairCount] = {
     L"Wave1", L"Wave2", L"Wave3", L"Wave4", L"Wave5", L"Wave6", L"Wave7", L"Wave8"
 };
@@ -474,7 +495,7 @@ NTSTATUS StartDevice(
                                   g_WavePairCreators[p], &wavePort, &waveMiniport);
         if (NT_SUCCESS(status)) {
             status = InstallSubdevice(DeviceObject, Irp, topoName, CLSID_PortTopology,
-                                      CreateMiniportTopology, &topoPort, &topoMiniport);
+                                      g_TopoPairCreators[p], &topoPort, &topoMiniport);
         }
         if (NT_SUCCESS(status)) {
             // Connect Wave Render Bridge (pin 1) -> Topology Wave Render In (pin 0)

@@ -27,7 +27,7 @@ NetAudioVS_CopyList=13
 Include=ks.inf,wdmaudio.inf
 Needs=KS.Registration,WDMAUDIO.Registration
 CopyFiles=NetAudioVS_CopyList
-AddReg=NetAudioVS_AddReg
+AddReg=NetAudioVS_AddReg,NetAudioVS.MediaCategories.AddReg
 
 [NetAudioVS_CopyList]
 NetAudioVS_WaveRT.sys
@@ -193,6 +193,41 @@ HKR,"EP\0",%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,%REG_DWORD%,0x1
 ; Default 48 kHz, 32-bit PCM, 2-channel mix format matching g_WaveStreamRanges[0]
 HKR,"EP\0",%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,DC,05,00,08,00,20,00,16,00,20,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
 
+[NetAudioVS.MediaCategories.AddReg]
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000001}","Name",%REG_SZ%,"NetAudioVS TX1-2"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000001}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000002}","Name",%REG_SZ%,"NetAudioVS TX3-4"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000002}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000003}","Name",%REG_SZ%,"NetAudioVS TX5-6"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000003}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000004}","Name",%REG_SZ%,"NetAudioVS TX7-8"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000004}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000005}","Name",%REG_SZ%,"NetAudioVS TX9-10"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000005}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000006}","Name",%REG_SZ%,"NetAudioVS TX11-12"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000006}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000007}","Name",%REG_SZ%,"NetAudioVS TX13-14"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000007}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000008}","Name",%REG_SZ%,"NetAudioVS TX15-16"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10001-7F4B-4D2A-9B01-000000000008}","Display",%REG_DWORD%,1
+
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000001}","Name",%REG_SZ%,"NetAudioVS RX1-2"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000001}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000002}","Name",%REG_SZ%,"NetAudioVS RX3-4"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000002}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000003}","Name",%REG_SZ%,"NetAudioVS RX5-6"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000003}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000004}","Name",%REG_SZ%,"NetAudioVS RX7-8"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000004}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000005}","Name",%REG_SZ%,"NetAudioVS RX9-10"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000005}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000006}","Name",%REG_SZ%,"NetAudioVS RX11-12"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000006}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000007}","Name",%REG_SZ%,"NetAudioVS RX13-14"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000007}","Display",%REG_DWORD%,1
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000008}","Name",%REG_SZ%,"NetAudioVS RX15-16"
+HKLM,"SYSTEM\CurrentControlSet\Control\MediaCategories\{E9A10002-7F4B-4D2A-9B02-000000000008}","Display",%REG_DWORD%,1
+
 [NetAudioVS_Install.NT.Services]
 Needs=WDMAUDIO.Registration.Services
 AddService=NetAudioVSWaveRT,0x00000002,NetAudioVS_Service_Install
@@ -252,5 +287,6 @@ KSNODETYPE_ANY="{00000000-0000-0000-0000-000000000000}"
 PKEY_AudioEndpoint_Association="{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},2"
 PKEY_AudioEndpoint_Supports_EventDriven_Mode="{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},7"
 PKEY_AudioEngine_OEMFormat="{E4870E26-3CC5-4CD2-BA46-CA0A9A70ED04},3"
+REG_SZ=0x00000000
 REG_BINARY=0x00000001
 REG_DWORD=0x00010001

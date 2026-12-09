@@ -103,16 +103,48 @@ static PCFILTER_DESCRIPTOR g_TopoFilterDescriptor = {
     g_TopoCategories
 };
 
+static const GUID kTxPinNameGuids[kWdmPairCount] = {
+    {0xE9A10001, 0x7F4B, 0x4D2A, {0x9B, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}},
+    {0xE9A10001, 0x7F4B, 0x4D2A, {0x9B, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02}},
+    {0xE9A10001, 0x7F4B, 0x4D2A, {0x9B, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03}},
+    {0xE9A10001, 0x7F4B, 0x4D2A, {0x9B, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04}},
+    {0xE9A10001, 0x7F4B, 0x4D2A, {0x9B, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05}},
+    {0xE9A10001, 0x7F4B, 0x4D2A, {0x9B, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06}},
+    {0xE9A10001, 0x7F4B, 0x4D2A, {0x9B, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07}},
+    {0xE9A10001, 0x7F4B, 0x4D2A, {0x9B, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08}}
+};
+
+static const GUID kRxPinNameGuids[kWdmPairCount] = {
+    {0xE9A10002, 0x7F4B, 0x4D2A, {0x9B, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}},
+    {0xE9A10002, 0x7F4B, 0x4D2A, {0x9B, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02}},
+    {0xE9A10002, 0x7F4B, 0x4D2A, {0x9B, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03}},
+    {0xE9A10002, 0x7F4B, 0x4D2A, {0x9B, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04}},
+    {0xE9A10002, 0x7F4B, 0x4D2A, {0x9B, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05}},
+    {0xE9A10002, 0x7F4B, 0x4D2A, {0x9B, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06}},
+    {0xE9A10002, 0x7F4B, 0x4D2A, {0x9B, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07}},
+    {0xE9A10002, 0x7F4B, 0x4D2A, {0x9B, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08}}
+};
+
 class CNetAudioVSTopology : public IMiniportTopology, public CUnknown {
 public:
     DECLARE_STD_UNKNOWN();
-    DEFINE_STD_CONSTRUCTOR(CNetAudioVSTopology);
+    CNetAudioVSTopology(PUNKNOWN UnknownOuter, ULONG PairIndex = 0)
+        : CUnknown(UnknownOuter), pair_index_(PairIndex < kWdmPairCount ? PairIndex : 0) {
+        RtlCopyMemory(pins_, g_TopoPins, sizeof(g_TopoPins));
+        pins_[PIN_SPEAKER_OUT].KsPinDescriptor.Name = &kTxPinNameGuids[pair_index_];
+        pins_[PIN_LINE_IN].KsPinDescriptor.Name = &kRxPinNameGuids[pair_index_];
+        filter_desc_ = g_TopoFilterDescriptor;
+        filter_desc_.Pins = pins_;
+    }
     ~CNetAudioVSTopology() override = default;
 
     IMP_IMiniportTopology;
 
 private:
     PPORTTOPOLOGY port_ = nullptr;
+    ULONG pair_index_ = 0;
+    PCPIN_DESCRIPTOR pins_[SIZEOF_ARRAY(g_TopoPins)]{};
+    PCFILTER_DESCRIPTOR filter_desc_{};
 };
 
 STDMETHODIMP_(NTSTATUS) CNetAudioVSTopology::NonDelegatingQueryInterface(
@@ -150,7 +182,7 @@ STDMETHODIMP_(NTSTATUS) CNetAudioVSTopology::GetDescription(
     _Out_ PPCFILTER_DESCRIPTOR* Description
 ) {
     if (!Description) return STATUS_INVALID_PARAMETER;
-    *Description = &g_TopoFilterDescriptor;
+    *Description = &filter_desc_;
     return STATUS_SUCCESS;
 }
 
@@ -177,8 +209,17 @@ NTSTATUS CreateMiniportTopology(
     _Out_ PUNKNOWN* Unknown,
     _In_  REFCLSID  ClassId,
     _In_opt_ PUNKNOWN UnknownOuter,
-    _In_  POOL_TYPE PoolType
+    _In_  POOL_TYPE PoolType,
+    _In_  ULONG     PairIndex
 ) {
     UNREFERENCED_PARAMETER(ClassId);
-    STD_CREATE_BODY_WITH_TAG_(CNetAudioVSTopology, Unknown, UnknownOuter, PoolType, NETAUDIOVS_POOL_TAG, PMINIPORTTOPOLOGY);
+    if (!Unknown) return STATUS_INVALID_PARAMETER;
+    auto* obj = new(PoolType, NETAUDIOVS_POOL_TAG) CNetAudioVSTopology(UnknownOuter, PairIndex);
+    if (!obj) {
+        *Unknown = nullptr;
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    *Unknown = PUNKNOWN(PMINIPORTTOPOLOGY(obj));
+    (*Unknown)->AddRef();
+    return STATUS_SUCCESS;
 }
