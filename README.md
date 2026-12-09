@@ -147,3 +147,4 @@ See [CHANGELOG.md](CHANGELOG.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and 
 5. [docs/PLATFORM_MACOS.md](docs/PLATFORM_MACOS.md) — CoreAudio HAL plugin development & installation on macOS ≥ 12.
 6. [docs/PLATFORM_WINDOWS.md](docs/PLATFORM_WINDOWS.md) — ASIO + WDM/WaveRT development & installation on Windows 10/11.
 7. [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) — Progress tracker & testing guide.
+8. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — `netaudiovs bench` soak-test & `Win <-> Mac` / `Win <-> M32` benchmark guide.

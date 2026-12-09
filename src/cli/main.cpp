@@ -7,10 +7,12 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <string>
@@ -60,6 +62,22 @@ void print_usage() {
         "      --wasapi-loopback [dev]  Capture WASAPI playback loopback into AES67 TX\n"
         "      --wasapi-out <dev> Play AES67 RX audio to a WASAPI playback endpoint\n"
         "      --seconds <n>      Exit after n seconds (useful for field tests)\n"
+        "\n"
+        "  netaudiovs bench [options]\n"
+        "      Run a timed AES67 soak/benchmark test and print quantitative stats.\n"
+        "      --iface <ip>       Local IPv4 of the audio NIC (required)\n"
+        "      --channels <n>     Symmetric TX & RX channels, 2..64 (default 16)\n"
+        "      --tx <n> / --rx <n> Override TX or RX channels separately\n"
+        "      --latency <ms>     4 | 6 | 10 (default 4)\n"
+        "      --seconds <n>      Benchmark duration after warmup (default 60)\n"
+        "      --warmup <n>       Warmup seconds for SAP/PTP lock (default 3)\n"
+        "      --ptp-leader       Act as PTPv2 Leader fallback (use on 1 PC in Win<->Mac)\n"
+        "      --no-tone          Disable 1 kHz test tone (use live DAW/SHM audio)\n"
+        "      --no-rx-follow     Disable auto-subscribe to discovered SAP streams\n"
+        "      --rx-route <ip:port:count[:local]> Add explicit RX route (repeatable)\n"
+        "      --name <text>      Device name (default NetAudioVS-Bench)\n"
+        "      --label <text>     Scenario label for report (e.g. \"Win11 <-> M32\")\n"
+        "      --out <file.md>    Append Markdown summary row to file\n"
         "\n"
         "Defaults with no --tx-flow: TX channels are split into 8-channel flows\n"
         "(239.69.<host-octet>.1, .2, ...) because Dante accepts at most 8 channels per AES67 flow.\n");
@@ -533,6 +551,246 @@ int cmd_run(int argc, char** argv) {
     return 0;
 }
 
+int cmd_bench(int argc, char** argv) {
+    dvs::EngineConfig config;
+    config.device_name = "NetAudioVS-Bench";
+    config.test_tone_enabled = true;
+    config.test_tone_channel = 0;
+
+    bool rx_follow = true;
+    int seconds = 60;
+    int warmup = 3;
+    std::string label = "NetAudioVS Benchmark";
+    std::string out_path;
+    std::vector<dvs::RxRouteConfig> rx_routes;
+
+    for (int i = 0; i < argc; ++i) {
+        const std::string arg = argv[i];
+        auto next = [&](const char* option) -> std::string {
+            if (i + 1 >= argc) { std::fprintf(stderr, "Missing value for %s\n", option); std::exit(2); }
+            return argv[++i];
+        };
+        if (arg == "--iface") config.bind_interface_ip = next("--iface");
+        else if (arg == "--channels") {
+            const uint16_t ch = static_cast<uint16_t>(std::min<int>(64, std::max<int>(1, std::atoi(next("--channels").c_str()))));
+            config.tx_channels = ch;
+            config.rx_channels = ch;
+        } else if (arg == "--tx") config.tx_channels = static_cast<uint16_t>(std::min<int>(64, std::max<int>(1, std::atoi(next("--tx").c_str()))));
+        else if (arg == "--rx") config.rx_channels = static_cast<uint16_t>(std::min<int>(64, std::max<int>(1, std::atoi(next("--rx").c_str()))));
+        else if (arg == "--latency") {
+            const int ms = std::atoi(next("--latency").c_str());
+            if (ms == 4) config.latency_ms = dvs::LatencyMs::Ms4;
+            else if (ms == 6) config.latency_ms = dvs::LatencyMs::Ms6;
+            else if (ms == 10) config.latency_ms = dvs::LatencyMs::Ms10;
+            else { std::fprintf(stderr, "--latency must be 4, 6 or 10\n"); return 2; }
+        } else if (arg == "--seconds") seconds = std::max(1, std::atoi(next("--seconds").c_str()));
+        else if (arg == "--warmup") warmup = std::max(0, std::atoi(next("--warmup").c_str()));
+        else if (arg == "--ptp-leader") config.ptp_leader_fallback = true;
+        else if (arg == "--tone") config.test_tone_enabled = true;
+        else if (arg == "--no-tone") config.test_tone_enabled = false;
+        else if (arg == "--no-rx-follow") rx_follow = false;
+        else if (arg == "--name") config.device_name = next("--name");
+        else if (arg == "--label") label = next("--label");
+        else if (arg == "--out") out_path = next("--out");
+        else if (arg == "--rx-route") {
+            dvs::RxRouteConfig route;
+            std::string error;
+            if (!parse_channel_spec(next("--rx-route"), nullptr, &route, &error)) {
+                std::fprintf(stderr, "Bad --rx-route: %s\n", error.c_str()); return 2;
+            }
+            rx_routes.push_back(route);
+            rx_follow = false;
+        } else {
+            std::fprintf(stderr, "Unknown option: %s\n", arg.c_str());
+            return 2;
+        }
+    }
+
+    if (config.bind_interface_ip.empty()) {
+        std::fprintf(stderr, "--iface <ip> is required.\n");
+        return 2;
+    }
+
+    dvs::Aes67Engine engine;
+    std::string error;
+    if (!engine.start(config, &error)) {
+        std::fprintf(stderr, "Failed to start engine: %s\n", error.c_str());
+        return 1;
+    }
+
+    const auto tx_flows = dvs::Aes67Engine::plan_tx_flows(
+        config.tx_channels, dvs::Aes67Engine::default_tx_multicast_prefix(config.bind_interface_ip));
+    for (const auto& flow : tx_flows) engine.add_tx_flow(flow);
+    for (const auto& route : rx_routes) engine.add_rx_route(route);
+    if (rx_follow) engine.set_rx_follow(true);
+
+    std::printf("NetAudioVS v%s Benchmark: \"%s\"\n", dvs::kVersionString, label.c_str());
+    std::printf("  NIC=%s  Channels=%ux%u (%zu TX flows)  Latency=%ums  PTP=%s  Tone=%s  Duration=%ds (warmup %ds)\n",
+                config.bind_interface_ip.c_str(), config.tx_channels, config.rx_channels, tx_flows.size(),
+                static_cast<unsigned>(config.latency_ms),
+                config.ptp_leader_fallback ? "Follower+LeaderFallback" : "FollowerOnly",
+                config.test_tone_enabled ? "1kHz" : "LiveSHM",
+                seconds, warmup);
+    std::fflush(stdout);
+
+    if (warmup > 0) {
+        std::printf("Warming up %ds (waiting for SAP/SDP & PTPv2 lock)...\n", warmup);
+        std::fflush(stdout);
+        for (int i = 0; i < warmup * 10 && !g_stop; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    }
+
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto s0 = engine.stats();
+
+    std::vector<int64_t> abs_offsets;
+    abs_offsets.reserve(static_cast<size_t>(seconds) * 10);
+    int64_t off_sum = 0;
+    int64_t off_min = 0;
+    int64_t off_max = 0;
+    size_t total_samples = 0;
+    size_t locked_samples = 0;
+    size_t leader_samples = 0;
+    std::string gm_id = s0.ptp.grandmaster_id;
+
+    for (int tick = 0; tick < seconds * 10 && !g_stop; ++tick) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const auto s = engine.stats();
+        ++total_samples;
+        if (s.ptp.is_leader) {
+            ++leader_samples;
+            gm_id = s.ptp.grandmaster_id;
+        } else if (s.ptp.locked) {
+            ++locked_samples;
+            gm_id = s.ptp.grandmaster_id;
+            const int64_t a = std::llabs(s.ptp.offset_ns);
+            if (abs_offsets.empty() || a < off_min) off_min = a;
+            if (abs_offsets.empty() || a > off_max) off_max = a;
+            off_sum += a;
+            abs_offsets.push_back(a);
+        }
+
+        if ((tick + 1) % 50 == 0 || (tick + 1) == seconds * 10) {
+            const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            std::printf("[%5.1fs] tx=%llu rx=%llu lost=%llu late=%llu rx_over=%llu ptp=%s off=%lldns\n",
+                        elapsed,
+                        static_cast<unsigned long long>(s.tx_packets - s0.tx_packets),
+                        static_cast<unsigned long long>(s.rx_packets - s0.rx_packets),
+                        static_cast<unsigned long long>(s.rx_sequence_lost - s0.rx_sequence_lost),
+                        static_cast<unsigned long long>(s.late_ticks - s0.late_ticks),
+                        static_cast<unsigned long long>(s.rx_shm_overruns - s0.rx_shm_overruns),
+                        s.ptp.is_leader ? "LEADER" : (s.ptp.locked ? "LOCKED" : "FREE"),
+                        static_cast<long long>(s.ptp.offset_ns));
+            std::fflush(stdout);
+        }
+    }
+
+    const double elapsed_s = std::max(0.001, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    const auto s1 = engine.stats();
+    const auto routes = engine.rx_routes();
+    engine.stop();
+
+    const uint64_t d_tx_pkt = s1.tx_packets - s0.tx_packets;
+    const uint64_t d_tx_bytes = s1.tx_bytes - s0.tx_bytes;
+    const uint64_t d_rx_pkt = s1.rx_packets - s0.rx_packets;
+    const uint64_t d_lost = s1.rx_sequence_lost - s0.rx_sequence_lost;
+    const uint64_t d_late = s1.late_ticks - s0.late_ticks;
+    const uint64_t d_rx_over = s1.rx_shm_overruns - s0.rx_shm_overruns;
+    const uint64_t d_tx_under = s1.tx_shm_underruns - s0.tx_shm_underruns;
+    const uint64_t d_tx_clip = s1.tx_clips - s0.tx_clips;
+    const uint64_t d_rx_clip = s1.rx_clips - s0.rx_clips;
+
+    const double tx_pps = static_cast<double>(d_tx_pkt) / elapsed_s;
+    const double rx_pps = static_cast<double>(d_rx_pkt) / elapsed_s;
+    const double tx_mbps = (static_cast<double>(d_tx_bytes) * 8.0) / (elapsed_s * 1e6);
+    const double loss_pct = (d_rx_pkt + d_lost) > 0
+                                ? (static_cast<double>(d_lost) * 100.0 / static_cast<double>(d_rx_pkt + d_lost))
+                                : 0.0;
+    const double lock_pct = total_samples > 0
+                                ? (static_cast<double>(locked_samples + leader_samples) * 100.0 / static_cast<double>(total_samples))
+                                : 0.0;
+
+    int64_t off_avg = 0, off_p95 = 0;
+    if (!abs_offsets.empty()) {
+        std::sort(abs_offsets.begin(), abs_offsets.end());
+        off_avg = off_sum / static_cast<int64_t>(abs_offsets.size());
+        const size_t idx95 = std::min(abs_offsets.size() - 1, (abs_offsets.size() * 95) / 100);
+        off_p95 = abs_offsets[idx95];
+    }
+
+    const char* ptp_role = (leader_samples >= locked_samples && leader_samples > 0)
+                               ? "LEADER"
+                               : (locked_samples > 0 ? "LOCKED" : "FREE");
+    const char* verdict = "PASS";
+    if (d_lost > 0 || d_rx_over > 0 || (locked_samples == 0 && leader_samples == 0)) {
+        verdict = "FAIL";
+    } else if (d_late > 0 || lock_pct < 99.0 || d_tx_clip > 0 || d_rx_clip > 0) {
+        verdict = "WARN";
+    }
+
+    std::printf("\n=== NetAudioVS Benchmark Report ===\n");
+    std::printf("Scenario      : %s\n", label.c_str());
+    std::printf("Config        : %ux%u @ %u Hz, %ums latency, %zu TX flows, %zu RX routes\n",
+                config.tx_channels, config.rx_channels, config.sample_rate,
+                static_cast<unsigned>(config.latency_ms), tx_flows.size(), routes.size());
+    std::printf("Duration      : %.2f s\n", elapsed_s);
+    std::printf("TX Throughput : %llu pkt (%.1f pkt/s, %.2f Mbps)\n",
+                static_cast<unsigned long long>(d_tx_pkt), tx_pps, tx_mbps);
+    std::printf("RX Throughput : %llu pkt (%.1f pkt/s) | Lost: %llu (%.4f%%)\n",
+                static_cast<unsigned long long>(d_rx_pkt), rx_pps,
+                static_cast<unsigned long long>(d_lost), loss_pct);
+    std::printf("Timing/Audio  : late_ticks=%llu  rx_overruns=%llu  tx_underruns=%llu  tx_clip=%llu  rx_clip=%llu\n",
+                static_cast<unsigned long long>(d_late),
+                static_cast<unsigned long long>(d_rx_over),
+                static_cast<unsigned long long>(d_tx_under),
+                static_cast<unsigned long long>(d_tx_clip),
+                static_cast<unsigned long long>(d_rx_clip));
+    if (std::strcmp(ptp_role, "LOCKED") == 0) {
+        std::printf("PTPv2 Clock   : %s (GM %s, Lock %.1f%%) | |off| min=%.1fus avg=%.1fus p95=%.1fus max=%.1fus\n",
+                    ptp_role, gm_id.c_str(), lock_pct,
+                    static_cast<double>(off_min) / 1000.0,
+                    static_cast<double>(off_avg) / 1000.0,
+                    static_cast<double>(off_p95) / 1000.0,
+                    static_cast<double>(off_max) / 1000.0);
+    } else {
+        std::printf("PTPv2 Clock   : %s (GM %s, Lock %.1f%%)\n", ptp_role, gm_id.c_str(), lock_pct);
+    }
+    std::printf("Verdict       : %s\n", verdict);
+
+    if (!out_path.empty()) {
+        std::ifstream chk(out_path);
+        const bool need_header = !chk.good() || chk.peek() == std::ifstream::traits_type::eof();
+        chk.close();
+        std::ofstream ofs(out_path, std::ios::app);
+        if (ofs) {
+            if (need_header) {
+                ofs << "| Scenario | Channels | Latency | Duration | TX pkt/s (Mbps) | RX pkt | Lost | Late | PTP Role (Lock%) | PTP avg / p95 / max | Verdict |\n"
+                    << "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n";
+            }
+            char row[512];
+            std::snprintf(row, sizeof(row),
+                          "| %s | %ux%u | %ums | %.0fs | %.0f (%.2f) | %llu | %llu | %llu | %s (%.1f%%) | %.1fus / %.1fus / %.1fus | **%s** |\n",
+                          label.c_str(), config.tx_channels, config.rx_channels,
+                          static_cast<unsigned>(config.latency_ms), elapsed_s, tx_pps, tx_mbps,
+                          static_cast<unsigned long long>(d_rx_pkt),
+                          static_cast<unsigned long long>(d_lost),
+                          static_cast<unsigned long long>(d_late),
+                          ptp_role, lock_pct,
+                          static_cast<double>(off_avg) / 1000.0,
+                          static_cast<double>(off_p95) / 1000.0,
+                          static_cast<double>(off_max) / 1000.0,
+                          verdict);
+            ofs << row;
+            std::printf("Appended Markdown row to %s\n", out_path.c_str());
+        } else {
+            std::fprintf(stderr, "Warning: could not write --out %s\n", out_path.c_str());
+        }
+    }
+
+    return std::strcmp(verdict, "FAIL") == 0 ? 1 : 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -555,6 +813,7 @@ int main(int argc, char** argv) {
         return cmd_discover(argv[2], seconds);
     }
     if (command == "run") return cmd_run(argc - 2, argv + 2);
+    if (command == "bench") return cmd_bench(argc - 2, argv + 2);
     if (command == "--version" || command == "-v" || command == "version") {
         std::printf("NetAudioVS v%s\n", dvs::kVersionString);
         return 0;
