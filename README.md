@@ -44,24 +44,28 @@ NetAudioVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP
 | <img alt="NetAudioVS Windows WDM Playback Endpoints" src="docs/assets/screenshot-windows-wdm-playback.png" width="340"> | <img alt="NetAudioVS Windows WDM Recording Endpoints" src="docs/assets/screenshot-windows-wdm-recording.png" width="340"> |
 
 <p align="center">
-  <img alt="NetAudioVS Network Telemetry in Windows Resource Monitor — 16x16 Bidirectional AES67 RTP, PTPv2, and SAP/SDP" src="docs/assets/screenshot-windows-network.png" width="100%">
+  <img alt="NetAudioVS Network Telemetry in Windows Resource Monitor — 16x16 Bidirectional AES67 RTP, PTPv2, and SAP/SDP" src="docs/assets/screenshot-windows-network.jpg" width="100%">
 </p>
 <p align="center">
-  <sub>Windows Resource Monitor during bidirectional 16×16 streaming: 2 TX + 2 RX RTP multicast flows (<code>239.69.x.x:5004</code>), PTPv2 (<code>224.0.1.129:319/320</code>), and SAP/SDP (<code>239.255.255.255:9875</code>) using ~3% of 1 Gbps Ethernet.</sub>
+  <sub>Windows Resource Monitor during bidirectional 16×16 streaming: 2 TX + 2 RX RTP multicast flows (<code>239.69.x.x:5004</code>), PTPv2 (<code>224.0.1.129:319/320</code>), and SAP/SDP (<code>239.255.255.255:9875</code>) using ~2% of Ethernet.</sub>
 </p>
 
-### macOS Control Panel (`NetAudioVS v0.4.0`)
+### macOS Control Panel (`NetAudioVS v0.4.1`)
 
 <p align="center">
   <img alt="NetAudioVS macOS Control Panel — 16x16 Routing Matrix, Level Meters, and PTPv2 LOCKED Status" src="docs/assets/screenshot-macos-running.png" width="100%">
 </p>
 <p align="center">
-  <sub>Native SwiftUI Control Panel on macOS running 16×16 AES67 routing, live TX level meters, and PTPv2 locked to <code>NetAudioVS-Win</code>.</sub>
+  <sub>Native SwiftUI Control Panel on macOS running bidirectional 16×16 AES67 routing, live TX/RX level meters, and PTPv2 locked to <code>NetAudioVS-Win</code> (<code>off=127805ns</code>).</sub>
 </p>
 
-| Channel Presets (`2×2` – `64×64`) | Latency Buffers (`4 ms` / `6 ms` / `10 ms`) |
+| Channel Presets (`2×2` – `64×64`, incl. `48×48`) | Latency Buffers (`4 ms` / `6 ms` / `10 ms`) |
 | :---: | :---: |
 | <img alt="NetAudioVS macOS Channel Presets" src="docs/assets/screenshot-macos-channels.png" width="100%"> | <img alt="NetAudioVS macOS Latency Options" src="docs/assets/screenshot-macos-latency.png" width="100%"> |
+
+| macOS Sound Preferences (`Virtual`) | Audio MIDI Setup (`16 ins / 16 outs @ 48 kHz`) |
+| :---: | :---: |
+| <img alt="NetAudioVS in macOS Sound Preferences" src="docs/assets/screenshot-macos-sound.png" width="380"> | <img alt="NetAudioVS in macOS Audio MIDI Setup" src="docs/assets/screenshot-macos-audiomidi.png" width="380"> |
 
 ---
 
