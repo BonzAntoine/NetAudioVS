@@ -61,8 +61,8 @@ This document describes the cross-platform architecture (**macOS ≥ 12** and **
 | `ptp_clock` | PTPv2 listener (`224.0.1.129` ports `319`/`320`, Domain `0`), one-step & two-step (`Sync` + `Follow_Up`) support, alpha/beta PI servo filter, `ptp_ns → rtp_timestamp` conversion, and optional leader fallback. | Done |
 | `sap_sdp` | SAP packet (`239.255.255.255:9875`) & AES67 SDP parser/builder (`L24/L16`, `a=ts-refclk`, `i=` channel labels), remote stream cache, and expired stream auto-pruning. | Done |
 | `rtp_audio` | RTP header encoder/decoder + float32 ↔ big-endian L16/L24/L32 PCM, and RTP-timestamp-based `JitterBuffer` with gap/underrun/overrun detection. | Done |
-| `shm_bridge` | Lock-free shared-memory ring buffer between the OS audio driver and network daemon. | Planned |
-| `aes67_engine` | TX loop (PTPv2-synchronized 1 ms pacing → RTP multicast `239.69.x.x`) and RX loop (socket recv → unpack → `JitterBuffer` → `ShmBridge`). | Planned |
+| `shm_bridge` | Lock-free shared-memory ring buffer between the OS audio driver and network daemon (POSIX `shm_open` + Win32 `CreateFileMappingA`). | Done |
+| `aes67_engine` | TX loop (PTPv2-synchronized 1 ms pacing → RTP multicast `239.69.x.x`) and RX loop (socket recv → unpack → `JitterBuffer` → `ShmBridge`/`WdmBridge`/`WasapiBridge`). | Done |
 
 ---
 
