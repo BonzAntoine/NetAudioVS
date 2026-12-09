@@ -1,0 +1,87 @@
+name: Build macOS Installer & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.4.1)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure & Build Universal Binary (x86_64;arm64)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNETAUDIOVS_BUILD_MACOS_DRIVER=ON
+          cmake --build build -j
+
+      - name: Run unit tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Build NetAudioVS.app & macOS .pkg installer
+        run: |
+          ./apps/macos/build_app.sh build
+          ./installer/macos/build_pkg.sh
+
+      - name: Upload macOS .pkg artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-pkg
+          path: dist/NetAudioVS-*-macOS.pkg
+
+  release:
+    needs: build-macos
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download macOS .pkg artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-pkg
+          path: dist
+
+      - name: Prepare Release Notes
+        run: |
+          cat << 'EOF' > RELEASE_NOTES.md
+          ## NetAudioVS — Open AES67 Virtual Soundcard
+
+          Open-standard **AES67** (PTPv2 IEEE 1588-2008, SAP/SDP, RTP PCM) virtual soundcard for **Windows 10/11 (x64)** and **macOS ≥ 12** (`x86_64` + `arm64` Universal Binary).
+
+          ### Downloads
+          - **Windows (`NetAudioVS-Setup.exe`):** Standalone installer containing `NetAudioVSControl.exe`, `netaudiovs.exe`, **ASIO driver** (`NetAudioVS_ASIO.dll`), and **WDM/WaveRT driver** (`NetAudioVS_WaveRT.sys` — 8 stereo pairs `NetAudioVS TX1-2..15-16` & `RX1-2..15-16`).
+          - **macOS (`NetAudioVS-*-macOS.pkg`):** Universal Binary installer (`x86_64;arm64`) installing `/Applications/NetAudioVS.app` (with bundled `netaudiovs` daemon) and `/Library/Audio/Plug-Ins/HAL/NetAudioVS.driver`, and automatically restarting `coreaudiod`.
+
+          ### Installation Notes
+          - **macOS Gatekeeper:** Because the `.pkg` is ad-hoc signed (without a paid Apple Developer ID), right-click the `.pkg` → **Open** (or allow via **System Settings → Privacy & Security → Open Anyway**). *(Note: Universal Binary includes `arm64`, though Apple Silicon runtime has not been tested on physical hardware yet.)*
+          - **Windows Test Signing:** The WDM WaveRT driver uses a local self-signed Test Signing certificate; `NetAudioVS-Setup.exe` handles Test Mode setup automatically (a reboot may be requested). If you only need **ASIO + WASAPI**, Test Mode is not required.
+
+          ### Highlights in v0.4.1
+          - Added **`48x48`** (`6 × 8 ch` TX flows) channel preset alongside `2x2`–`64x64`.
+          - Split Windows WDM WaveRT into **8 independent stereo pairs**: `NetAudioVS TX1-2..TX15-16` (Playback) & `NetAudioVS RX1-2..RX15-16` (Recording).
+          - Fixed PTPv2 `off=` telemetry to display actual servo tracking phase error (`0ns` when `LEADER`).
+          - Fixed Windows header title width (`NetAudioVS v0.4.1`), `Channels` dropdown height (`64x64` visible), and installer UI version display.
+
+          Full details: [CHANGELOG.md](CHANGELOG.md) · [User Guide](docs/USER_GUIDE.md)
+          EOF
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
+          name: NetAudioVS ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
+          body_path: RELEASE_NOTES.md
+          files: dist/NetAudioVS-*-macOS.pkg

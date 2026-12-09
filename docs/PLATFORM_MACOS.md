@@ -56,10 +56,14 @@ NetAudioVS.driver/
 
 > **Current status (`v0.4.1`):** `NetAudioVS.driver` and `NetAudioVS.app` build as Universal Binaries (`x86_64;arm64`) and are verified live on **Intel macOS** (including bidirectional `16×16` AES67 streaming with Windows). **Apple Silicon (`arm64`)** and live `macOS ↔ M32` testing are not yet verified.
 
-### Build Steps
+### Build & Package Steps
+
+To build from source and optionally create a standalone `.pkg` installer (`dist/NetAudioVS-v0.4.1-macOS.pkg`):
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
+./apps/macos/build_app.sh
+./installer/macos/build_pkg.sh
 ```
 
 ### Installing the HAL Driver (requires `sudo`)

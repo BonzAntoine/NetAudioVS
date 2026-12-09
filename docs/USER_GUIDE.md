@@ -53,6 +53,13 @@
 > [!NOTE]
 > The build system targets Universal Binary (`x86_64` + `arm64`) by default, but **Apple Silicon Macs have not been tested yet** (all macOS testing so far was done on Intel macOS).
 
+### Option A: Installing with `NetAudioVS-v0.4.1-macOS.pkg` (Recommended)
+1. Download **`NetAudioVS-v0.4.1-macOS.pkg`** from GitHub Releases.
+2. Right-click the `.pkg` → **Open** (required for ad-hoc signed packages in macOS Gatekeeper) and follow the installer prompts.
+   - This installs **`/Applications/NetAudioVS.app`** (with the bundled `netaudiovs` engine), **`/Library/Audio/Plug-Ins/HAL/NetAudioVS.driver`**, and restarts `coreaudiod` automatically.
+
+### Option B: Building from Source
+
 1. Ensure Xcode Command Line Tools and CMake are installed.
 2. Build the core daemon, CoreAudio HAL driver, and macOS app:
    ```bash

@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+
+DRIVER="/Library/Audio/Plug-Ins/HAL/NetAudioVS.driver"
+APP="/Applications/NetAudioVS.app"
+
+if [[ -d "$DRIVER" ]]; then
+    chown -R root:wheel "$DRIVER"
+    chmod -R 755 "$DRIVER"
+    codesign --force --deep --sign - "$DRIVER" >/dev/null 2>&1 || true
+fi
+
+if [[ -d "$APP" ]]; then
+    chmod -R a+rX "$APP"
+    codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+fi
+
+killall coreaudiod >/dev/null 2>&1 || true
+exit 0
