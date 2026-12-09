@@ -97,11 +97,11 @@ Example `--out bench_results.md` output:
 
 | Component | Windows Node (`NetAudioVS-Win`) | macOS Peer (`NetAudioVS-Mac`) |
 | :--- | :--- | :--- |
-| **Machine** | ASUS VivoBook `X421EQY_K413EQ` | Apple MacBook Pro `A1708` (13-inch, Intel `x86_64`) |
-| **OS** | Microsoft Windows 10 Pro (x64) | macOS 12+ (`x86_64`) |
-| **CPU** | 11th Gen Intel Core i7-1165G7 @ 2.80 GHz | Dual-Core Intel Core (A1708) |
-| **RAM** | 8 GB (7.7 GB usable) | — |
-| **Network Adapter** | TP-LINK Gigabit Ethernet USB Adapter (`USB\VID_2357&PID_0601`, Microsoft driver `10.5.920.2015`) on `USB 3.0 Root Hub`, `1 Gbps` Full-Duplex | Wired Gigabit Ethernet via USB-C adapter |
+| **Machine** | ASUS VivoBook `X421EQY_K413EQ` | Apple MacBook Pro 13-inch `A1708` (`MacBookPro13,1`, `x86_64`) |
+| **OS** | Microsoft Windows 10 Pro (x64) | macOS `12.7.6` (Build `21H1320`, `x86_64`) |
+| **CPU** | 11th Gen Intel Core i7-1165G7 @ 2.80 GHz | Dual-Core Intel Core `i5-6360U` @ 2.00 GHz (`2` cores / `4` threads) |
+| **RAM** | 8 GB (7.7 GB usable) | 8 GB |
+| **Network Adapter** | TP-LINK Gigabit Ethernet USB Adapter (`USB\VID_2357&PID_0601`, Microsoft driver `10.5.920.2015`) on `USB 3.0 Root Hub`, `1 Gbps` Full-Duplex | ASIX `AX88179B` USB 3.0 Gigabit Ethernet (`VID 0x0b95 / PID 0x1790`, `5 Gb/s` USB link via GenesysLogic Hub), `1000baseT <full-duplex>` (`en4`) |
 | **PTPv2 Role** | Follower (`LOCKED`) | Leader (`--ptp-leader`) |
 | **Audio Format** | 48,000 Hz, L24 PCM, 1 ms packet time, 8 ch per AES67 flow | 48,000 Hz, L24 PCM, 1 ms packet time |
 
