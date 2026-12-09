@@ -16,6 +16,7 @@ netaudiovs bench --iface <ip> [options]
   --no-tone          Use live DAW/driver shared-memory audio instead of 1 kHz test tone
   --no-rx-follow     Disable auto-subscribing to discovered SAP/SDP streams
   --rx-route <spec>  Explicit RX route ip:port:count[:local]
+  --name <text>      Advertised SAP/SDP device name (default NetAudioVS)
   --label <text>     Scenario label printed in report and Markdown table
   --out <file.md>    Append a Markdown summary row to <file.md>
 ```
@@ -79,9 +80,13 @@ When testing against a physical **Midas M32 + DN32-DANTE**:
 
 ## Understanding the Report & Verdict
 
-- **`PASS`**: `lost = 0`, `late_ticks = 0`, `rx_overruns = 0`, `tx_clip = 0`, `rx_clip = 0`, and PTP Lock ≥ `99.0%`.
-- **`WARN`**: `lost = 0` and `rx_overruns = 0`, but minor `late_ticks > 0`, `Lock < 99%`, or clipping occurred.
+Each run reports **PTP Lock Availability (`%`)**, **PTP Absolute Offset (`avg / p95 / max |off|`)**, and **Relock / Lock-Loss events** separately from packet loss and timer pacing (`late_ticks`), because `100.0%` `LOCKED` state alone does not guarantee tight clock accuracy if USB/OS scheduling spikes occur.
+
+- **`PASS`**: `lost = 0`, `late_ticks = 0`, `rx_overruns = 0`, `tx_clip = 0`, `rx_clip = 0`, PTP Lock ≥ `99.0%` (`0` relocks after warmup), and tight PTP tracking (target: `avg |off| ≤ 500 µs`, `max |off| ≤ 5,000 µs` for Follower runs).
+- **`WARN`**: `lost = 0` and `rx_overruns = 0`, but minor `late_ticks > 0`, `Lock < 99%`, PTP offset spikes above target (`max |off| > 5,000 µs`), or clipping occurred.
 - **`FAIL`**: Packet loss (`lost > 0`), RX ring overruns, or zero PTP lock/leader state.
+
+> *Note:* The `v0.4.2` CLI binary evaluates `Lock ≥ 99.0%`; tightening the CLI verdict to also enforce the `avg`/`max |off|` and relock thresholds is planned for the next minor update.
 
 Example `--out bench_results.md` output:
 
@@ -122,9 +127,20 @@ Example `--out bench_results.md` output:
 1. **Before vs. After `Aes67Engine` Tuning (`65498a6`):**
    - **Before tuning (`3d8c4ff`):** `8` RX threads and `io_loop` contended on `stats_mutex_` on every packet, sockets used default OS buffer sizes, and RX/PTP threads ran at normal OS priority — resulting in **`10,351` late ticks** over 5 minutes at `64×64`.
    - **After tuning (`65498a6`):** Switched hot-path counters to lock-free atomics, increased `SO_RCVBUF` to `2 MB` per RX route (`1 MB` `SO_SNDBUF`), and elevated RX/PTP thread priorities (`THREAD_PRIORITY_HIGHEST` / `QOS_CLASS_USER_INTERACTIVE`). This cut `64×64` `late_ticks` by ~**16×–17×** (`10,351` → `612–634`) and stabilized PTP lock at **`100.0%`**.
-2. **`32×32 @ 4–6 ms` over USB 3.0 Gigabit Ethernet:** Achieved **`0` packet loss** on run 1 (`3,996 pkt/s` / `37.21 Mbps` TX, `1,182,140` RX packets, `1` late tick, `100.0%` PTP lock). Subsequent 5-minute runs (`4 ms` and `6 ms`) sustained **`3,990–3,991 pkt/s` TX**, **`2–3` late ticks**, and **`100.0%` PTP lock** (`313.9–320.9 µs` avg offset), with **`620–702` lost RX packets (`0.052%–0.059%`)** caused by brief USB 3.0 Ethernet adapter/OS scheduling spikes (`19–38 ms` max PTP jitter). This already exceeds the `32×32` channel limit of a Midas M32 + DN32-DANTE.
-3. **USB Ethernet NIC saturation at `64×64` bidirectional:** While TX-only `64 ch` sustains full **`7,999.6 pkt/s` (`74.49 Mbps`, `0` late)** and the MacBook Pro `A1708` peer actually transmitted **`7,990.7 pkt/s`** (`1,990,189 + 422,999` packets over `302 s`), simultaneous `64×64` bidirectional traffic (`8 TX + 8 RX` flows = `16,000 pkt/s`) saturates the Windows TP-LINK USB 3.0 Ethernet adapter/inbox driver (`10.5.920.2015`), capping Windows TX at `3,058 pkt/s` and dropping RX packets. A built-in PCIe/Thunderbolt Gigabit NIC is recommended for sustained `64×64` bidirectional loads.
-4. **What `Local TX-only (0 RX routes)` proves (`7,999.6 pkt/s`, `0` late, `PASS`):**
+2. **`32×32 @ 4–6 ms` over USB 3.0 Gigabit Ethernet:** Achieved **`0` packet loss** on run 1 (`3,996 pkt/s` / `37.21 Mbps` TX, `1,182,140` RX packets, `1` late tick, `100.0%` PTP lock). Subsequent 5-minute runs (`4 ms` and `6 ms`) sustained **`3,990–3,991 pkt/s` TX**, **`2–3` late ticks**, and **`100.0%` PTP lock** (`313.9–320.9 µs` avg offset), with **`620–702` lost RX packets (`0.052%–0.059%`)** accompanied by brief scheduling/USB spikes (`19–38 ms` max PTP jitter). This demonstrates that NetAudioVS can sustain a `32×32` AES67 workload on the tested Windows-to-macOS setup, matching the channel scale of a Midas M32 + DN32-DANTE configuration (physical mixer benchmark metrics are tracked separately below).
+3. **Suspected USB Ethernet NIC saturation at `64×64` bidirectional:** While short TX-only `64 ch` sustains **`7,999.6 pkt/s` (`74.49 Mbps`, `0` late)** and the MacBook Pro `A1708` peer actually transmitted **`7,990.7 pkt/s`** (`1,990,189 + 422,999` packets over `302 s`), simultaneous `64×64` bidirectional traffic (`8 TX + 8 RX` flows = `16,000 pkt/s`) capped Windows TX at `3,058 pkt/s` and dropped RX packets. The results strongly suggest that the USB Ethernet adapter and its Windows inbox driver (`10.5.920.2015`) are the primary bottleneck under sustained bidirectional `64×64` load; further testing with a native PCIe or Thunderbolt Gigabit NIC is required to confirm this.
+4. **What `Local TX-only (0 RX routes)` proves (`7,999.6 pkt/s`, `0` late, `PASS`) — and its scope:**
    - **Purpose:** Isolates Windows transmit capacity at full `64 ch` (`8` AES67 multicast flows × `8` ch @ `1 ms` packet time, `4 ms` latency) with `0` subscribed RX streams (`--no-rx-follow --ptp-leader`).
    - **Clock (`LEADER 100.0%`, `0.0us`):** Windows acts as standalone PTPv2 Grandmaster with no external peer, so clock offset is `0.0 µs`.
-   - **Throughput & timing (`7,999.6 pkt/s` / `74.49 Mbps`, `0` late ticks):** Hits the exact theoretical `8,000 pkt/s` TX target with zero missed timer ticks (`Late = 0`), proving that `Aes67Engine` and the Windows 1 ms multimedia timer are not the bottleneck — packet loss in `64×64` bidirectional runs is strictly caused by simultaneous RX+TX load (`~16,000 pkt/s`) over the USB Ethernet adapter.
+   - **Throughput & timing (`7,999.6 pkt/s` / `74.49 Mbps`, `0` late ticks):** Hits the exact theoretical `8,000 pkt/s` TX target with zero missed timer ticks (`Late = 0`), indicating that `Aes67Engine` and the Windows 1 ms multimedia timer can drive full `64 ch` TX without pacing jitter.
+   - **Duration caveat:** Because this run was **`5s`**, it validates short-term peak TX pacing rather than long-term thermal/OS stability; `5 min` (initial), `30 min` (medium), and `60 min+` (soak) TX-only runs are recommended.
+
+---
+
+## Hardware Interoperability (`Windows ↔ Midas M32 + DN32-DANTE`)
+
+Live bidirectional audio + PTPv2 (`LOCKED`) interoperability with **Midas M32 Live + Klark Teknik DN32-DANTE** is verified in Control Panel testing; formal `netaudiovs bench` soak metrics will be recorded here:
+
+| Scenario | Channels | Latency | Duration | TX pkt/s (Mbps) | RX pkt | Lost | Late | PTP Role (Lock%) | PTP avg / p95 / max | Verdict |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Win ↔ M32 + DN32-DANTE *(pending formal `bench` run)* | `32×32` | `4 ms` | `300s` | — | — | — | — | `LOCKED` | — | *Pending* |
