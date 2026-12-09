@@ -63,8 +63,8 @@ Dokumen ini mencatat daftar pekerjaan / rencana PR (*Pull Request* / tugas lanju
      - Jalankan mode **`64×64`** (8 TX flow + 8 RX flow = `16.000 pkt/detik`) dengan seluruh 64 channel aktif dan lakukan multitrack recording 64 track di DAW pada latency **`4 ms`**, **`6 ms`**, dan **`10 ms`**.
      - Pastikan `lost=0`, `shm_under` tidak naik saat playback/recording aktif, `off=` PTP tetap konsisten, dan hasil rekaman bebas *click/pop*. *(Catatan: tes `8×8` hanya menguji 1/8 beban flow/paket sehingga belum cukup mewakili `64×64`.)*
   2. `[ ]` **Verifikasi Aliran Balik `Mixer → Komputer` (DN32-DANTE AES67 Multicast Flow) & `macOS ↔ M32`:**
-     - Buat **AES67 Multicast Flow** (max 8 ch/flow) pada `DN32-DANTE` di Dante Controller, lalu verifikasi stream muncul di Routing Matrix dan masuk bersih ke Windows & macOS.
-     - Pastikan **PTP Leader fallback = OFF** di seluruh komputer saat terhubung ke mixer Dante.
+     - `[x]` Windows ↔ M32 (dua arah + PTPv2 locked ke `DN-DANTE` + AES67 Multicast Flow → Windows RX) sudah terverifikasi live.
+     - `[ ]` Verifikasi end-to-end **`macOS ↔ M32`** dengan `PTP Leader fallback = OFF`.
   3. `[ ]` **Uji Recovery / Hot-plug LAN & Stop/Start Engine:**
      - Uji cabut-colok kabel Ethernet dan **Stop → Start** engine saat DAW masih terbuka/aktif untuk memastikan driver ASIO (`NetAudioVS_ASIO.dll`) dan CoreAudio HAL (`NetAudioVS.driver`) pulih otomatis tanpa *hang*.
   4. `[ ]` **Verifikasi Hardware Apple Silicon (`arm64`):**

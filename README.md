@@ -116,11 +116,11 @@ See [CHANGELOG.md](CHANGELOG.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and 
     - Windows `ctest`: **4/4 passed** (`test_aes67`, `test_wdm_contract`, `test_wasapi_bridge`, `test_asio_driver`).
   - **Cross-Platform & Hardware Verification:**
     - Live **16×16 bidirectional** AES67 streaming and PTPv2 clock sync verified between `NetAudioVS-Win` and `NetAudioVS-Mac` (`lost=0`).
-    - **Windows TX → Midas M32 + DN32-DANTE** (AES67 mode via Dante Controller) verified live.
+    - **Windows ↔ Midas M32 + DN32-DANTE** (bidirectional: Windows TX → M32, DN32-DANTE AES67 Multicast Flow → Windows RX, & PTPv2 locked to `DN-DANTE`) verified live.
 
 - **Not Yet Verified:**
   - **Apple Silicon (`arm64`) hardware:** Universal Binary (`x86_64;arm64`) is configured, but runtime behavior on M-series Macs has not been tested yet.
-  - **Mixer → Computer AES67 Multicast Flow & macOS ↔ M32 live test:** Receiving an AES67 multicast flow back from DN32-DANTE and live macOS ↔ M32 routing.
+  - **macOS ↔ Midas M32 + DN32-DANTE live test:** End-to-end macOS bidirectional routing with physical M32 / DN32-DANTE hardware.
 
 ---
 
