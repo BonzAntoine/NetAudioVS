@@ -27,8 +27,8 @@
 
 ## 2. Windows Installation
 
-### Installing with `NetAudioVS-Setup.exe`
-1. Run **`NetAudioVS-Setup.exe`** as Administrator.
+### Installing with `NetAudioVS-v0.4.1-Win64-Setup.exe`
+1. Run **`NetAudioVS-v0.4.1-Win64-Setup.exe`** as Administrator.
 2. Select the components you need:
    - **`NetAudioVS Control Panel, WASAPI Bridge & AES67 Daemon` (Required):** Installs the core app and daemon into `C:\Program Files\NetAudioVS\`.
    - **`NetAudioVS ASIO Driver`:** For DAWs (Reaper, Cubase, Studio One, Adobe Audition, etc.). **Works without Windows Test Mode.**

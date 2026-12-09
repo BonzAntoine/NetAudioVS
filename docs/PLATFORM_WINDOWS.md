@@ -1,6 +1,6 @@
 # Windows 10 Development & Installation Guide (ASIO & WDM/WaveRT)
 
-> **Current status (`v0.4.1`):** Windows x64 Control Panel (`NetAudioVSControl.exe`), CLI daemon (`netaudiovs.exe`), ASIO driver (`NetAudioVS_ASIO.dll`), kernel WDM/WaveRT driver (`NetAudioVS_WaveRT.sys`), and standalone installer (`dist/NetAudioVS-Setup.exe`) are all implemented, signed (Test Signing), passing `ctest` (4/4), and verified live with Midas M32 + DN32-DANTE. ASIO requires the separate Steinberg SDK, whose license is not bundled.
+> **Current status (`v0.4.1`):** Windows x64 Control Panel (`NetAudioVSControl.exe`), CLI daemon (`netaudiovs.exe`), ASIO driver (`NetAudioVS_ASIO.dll`), kernel WDM/WaveRT driver (`NetAudioVS_WaveRT.sys`), and standalone installer (`dist/NetAudioVS-v0.4.1-Win64-Setup.exe`) are all implemented, signed (Test Signing), passing `ctest` (4/4), and verified live with Midas M32 + DN32-DANTE. ASIO requires the separate Steinberg SDK, whose license is not bundled.
 
 This document describes the architecture, build prerequisites, and driver signing procedure for **Windows 10 (x64)** so NetAudioVS can support both **ASIO** (for DAWs) and **WDM/WaveRT** (for system-wide Windows audio such as OBS, Zoom, browsers, etc.).
 
@@ -64,7 +64,7 @@ drivers\windows\asio\unregister_asio.cmd
 - Uses the **PortCls WaveRT Miniport** model (`portcls.sys`) with 8 independent stereo subdevice pairs (`Wave1`/`Topology1` through `Wave8`/`Topology8`).
 - Creates 8 Playback endpoints (**`NetAudioVS TX1-2`** through **`NetAudioVS TX15-16`**) and 8 Recording endpoints (**`NetAudioVS RX1-2`** through **`NetAudioVS RX15-16`**) visible in **Windows Sound Settings** and all WDM/WASAPI/MME applications.
 - Audio exchange between the kernel `.sys` driver and the user-space `netaudiovs.exe` daemon uses `IOCTL_NETAUDIOVS_EXCHANGE_AUDIO` over per-pair Q31 PCM kernel ring buffers (`WdmBridge`).
-- Build & sign with `drivers\windows\wdm_wavert\build_wdm.cmd` and `sign_and_install_wdm.cmd`, or package everything into `dist\NetAudioVS-Setup.exe` via `installer\windows\build_installer.cmd`.
+- Build & sign with `drivers\windows\wdm_wavert\build_wdm.cmd` and `sign_and_install_wdm.cmd`, or package everything into `dist\NetAudioVS-v0.4.1-Win64-Setup.exe` via `installer\windows\build_installer.cmd`.
 
 ### Build Prerequisites
 1. **Visual Studio 2022**

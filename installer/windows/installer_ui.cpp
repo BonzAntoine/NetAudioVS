@@ -344,7 +344,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
             return c;
         };
-        mk(L"STATIC", L"Select components to install automatically:", 0, 16, 14, 480, 20, 0);
+        mk(L"STATIC", L"NetAudioVS v0.4.1 \u2014 Select components to install automatically:", 0, 16, 14, 500, 20, 0);
         g_chkCore = mk(L"BUTTON", L"NetAudioVS Control Panel, WASAPI Bridge & AES67 Daemon (C:\\Program Files\\NetAudioVS)", BS_AUTOCHECKBOX, 20, 38, 480, 22, ID_CHK_CORE);
         g_chkAsio = mk(L"BUTTON", L"NetAudioVS ASIO Driver (for Reaper, Cubase, Studio One, etc.)", BS_AUTOCHECKBOX, 20, 62, 480, 22, ID_CHK_ASIO);
         g_chkWdm = mk(L"BUTTON", L"NetAudioVS WDM WaveRT Driver (Windows Sound / OBS / Browser)", BS_AUTOCHECKBOX, 20, 86, 480, 22, ID_CHK_WDM);

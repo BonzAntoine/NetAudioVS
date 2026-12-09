@@ -54,8 +54,12 @@ copy /Y "!WDM_PKG!\NetAudioVS_WaveRT.sys" "!DIST_WDM!\" >nul
 copy /Y "!WDM_PKG!\NetAudioVS_WaveRT.inf" "!DIST_WDM!\" >nul
 copy /Y "!WDM_PKG!\netaudiovs_wavert.cat" "!DIST_WDM!\" >nul
 
-echo === Step 5: Package standalone NetAudioVS-Setup.exe ===
-set "OUT_EXE=%ROOT%\dist\NetAudioVS-Setup.exe"
+set "VER=0.4.1"
+for /f "tokens=2 delims=v" %%V in ('"%ROOT%\build-win-msvc\Release\netaudiovs.exe" --version') do set "VER=%%V"
+
+echo === Step 5: Package standalone NetAudioVS-v!VER!-Win64-Setup.exe ===
+set "OUT_EXE=%ROOT%\dist\NetAudioVS-v!VER!-Win64-Setup.exe"
+if exist "%ROOT%\dist\NetAudioVS-Setup.exe" del /F /Q "%ROOT%\dist\NetAudioVS-Setup.exe"
 if exist "!OUT_EXE!" del /F /Q "!OUT_EXE!"
 
 set "SFX_STAGE=%ROOT%\build-win-msvc\sfx_stage"

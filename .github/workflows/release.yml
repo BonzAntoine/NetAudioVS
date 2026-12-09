@@ -62,12 +62,12 @@ jobs:
           Open-standard **AES67** (PTPv2 IEEE 1588-2008, SAP/SDP, RTP PCM) virtual soundcard for **Windows 10/11 (x64)** and **macOS ≥ 12** (`x86_64` + `arm64` Universal Binary).
 
           ### Downloads
-          - **Windows (`NetAudioVS-Setup.exe`):** Standalone installer containing `NetAudioVSControl.exe`, `netaudiovs.exe`, **ASIO driver** (`NetAudioVS_ASIO.dll`), and **WDM/WaveRT driver** (`NetAudioVS_WaveRT.sys` — 8 stereo pairs `NetAudioVS TX1-2..15-16` & `RX1-2..15-16`).
+          - **Windows (`NetAudioVS-v0.4.1-Win64-Setup.exe`):** Standalone installer containing `NetAudioVSControl.exe`, `netaudiovs.exe`, **ASIO driver** (`NetAudioVS_ASIO.dll`), and **WDM/WaveRT driver** (`NetAudioVS_WaveRT.sys` — 8 stereo pairs `NetAudioVS TX1-2..15-16` & `RX1-2..15-16`).
           - **macOS (`NetAudioVS-*-macOS.pkg`):** Universal Binary installer (`x86_64;arm64`) installing `/Applications/NetAudioVS.app` (with bundled `netaudiovs` daemon) and `/Library/Audio/Plug-Ins/HAL/NetAudioVS.driver`, and automatically restarting `coreaudiod`.
 
           ### Installation Notes
           - **macOS Gatekeeper:** Because the `.pkg` is ad-hoc signed (without a paid Apple Developer ID), right-click the `.pkg` → **Open** (or allow via **System Settings → Privacy & Security → Open Anyway**). *(Note: Universal Binary includes `arm64`, though Apple Silicon runtime has not been tested on physical hardware yet.)*
-          - **Windows Test Signing:** The WDM WaveRT driver uses a local self-signed Test Signing certificate; `NetAudioVS-Setup.exe` handles Test Mode setup automatically (a reboot may be requested). If you only need **ASIO + WASAPI**, Test Mode is not required.
+          - **Windows Test Signing:** The WDM WaveRT driver uses a local self-signed Test Signing certificate; `NetAudioVS-v0.4.1-Win64-Setup.exe` handles Test Mode setup automatically (a reboot may be requested). If you only need **ASIO + WASAPI**, Test Mode is not required.
 
           ### Highlights in v0.4.1
           - Added **`48x48`** (`6 × 8 ch` TX flows) channel preset alongside `2x2`–`64x64`.

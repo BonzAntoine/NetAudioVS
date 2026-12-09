@@ -93,7 +93,7 @@ NetAudioVS/
 ├── drivers/
 │   ├── macos_hal/             # CoreAudio AudioServerPlugIn (`NetAudioVS.driver`)
 │   └── windows/               # Windows ASIO DLL, WDM/WaveRT kernel driver, & setup helpers
-├── installer/windows/         # Standalone `NetAudioVS-Setup.exe` & portable staging scripts
+├── installer/                 # Standalone Windows (`NetAudioVS-v*-Win64-Setup.exe`) & macOS (`.pkg`) installers
 └── tests/                     # Unit tests (`ctest`)
 ```
 
@@ -111,7 +111,7 @@ See [CHANGELOG.md](CHANGELOG.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and 
     - Build & install: `cmake -S . -B build -DNETAUDIOVS_BUILD_MACOS_DRIVER=ON && cmake --build build && sudo ./drivers/macos_hal/install_macos_driver.sh && ./apps/macos/build_app.sh`.
   - **Windows (`10/11`, tested on x64):**
     - Native Win32 3-pane Control Panel (`apps/windows/NetAudioVSControl.exe`).
-    - ASIO driver (`NetAudioVS_ASIO.dll`), kernel-mode WDM/WaveRT driver (`NetAudioVS_WaveRT.sys`), WASAPI bridge (`In` / `Loopback` / `Out`), and standalone installer (`dist/NetAudioVS-Setup.exe`).
+    - ASIO driver (`NetAudioVS_ASIO.dll`), kernel-mode WDM/WaveRT driver (`NetAudioVS_WaveRT.sys`), WASAPI bridge (`In` / `Loopback` / `Out`), and standalone installer (`dist/NetAudioVS-v0.4.1-Win64-Setup.exe`).
     - Windows `ctest`: **4/4 passed** (`test_aes67`, `test_wdm_contract`, `test_wasapi_bridge`, `test_asio_driver`).
   - **Cross-Platform & Hardware Verification:**
     - Live **16×16 bidirectional** AES67 streaming and PTPv2 clock sync verified between `NetAudioVS-Win` and `NetAudioVS-Mac` (`lost=0`).

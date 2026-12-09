@@ -14,7 +14,7 @@ All notable changes to the **NetAudioVS** (formerly **OpenDVS**) project are doc
 
 ### Changed
 - **Version & Brand Assets:**
-  - Bumped version metadata across CMake, core, Windows Control Panel/Installer (`NetAudioVS v0.4.1 Setup (x64)`), and macOS bundles to `0.4.1`.
+  - Bumped version metadata across CMake, core, Windows Control Panel/Installer (`NetAudioVS v0.4.1 Setup (x64)` & versioned `NetAudioVS-v0.4.1-Win64-Setup.exe`), and macOS bundles/installer (`NetAudioVS-v0.4.1-macOS.pkg`) to `0.4.1`.
   - Preserved the existing `.ico`/`.icns` app icon artwork while updating the SVG/PNG brand logos (`docs/assets/netaudiovs-logo-*.svg` / `.png`) to `NetAudioVS`.
 
 ### Fixed
