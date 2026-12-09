@@ -107,14 +107,17 @@ Example `--out bench_results.md` output:
 
 ### Recorded Results (`netaudiovs bench`)
 
-| Scenario | Channels | Latency | Duration | TX pkt/s (Mbps) | RX pkt | Lost | Late | PTP Role (Lock%) | PTP avg / p95 / max | Verdict |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Local TX-only (0 RX routes) | `64×64` | `4 ms` | `5s` | `7,999.6` (`74.49`) | `0` | `0` | `0` | `LEADER` (`100.0%`) | `0.0us` | **PASS** |
-| Win ↔ macOS (USB 3.0, 5 min) | `32×32` | `4 ms` | `302s` | `3,996` (`37.21`) | `1,182,140` | **`0`** | `1` | `LOCKED` (`100.0%`) | `365.8us / 1305.8us / 30797.2us` | **WARN** |
-| Win ↔ macOS (baseline) | `64×64` | `4 ms` | `302s` | `2,809` (`26.15`) | `2,044,980` | `322,528` | `10,351` | `LOCKED` (`99.9%`) | `2326.8us / 6988.1us / 20046.4us` | **FAIL** |
-| Win ↔ macOS (post-opt: lock-free stats, 2 MB RX buf, high-prio RX/PTP) | `64×64` | `4 ms` | `302s` | `3,058` (`28.48`) | `1,990,189` | `422,999` | `634` | `LOCKED` (`100.0%`) | `2160.3us / 6383.4us / 21500.3us` | **FAIL** |
+| Scenario | Engine State | Channels | Latency | Duration | TX pkt/s (Mbps) | RX pkt | Lost | Late | PTP Role (Lock%) | PTP avg / p95 / max | Verdict |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Local TX-only (0 RX routes) | **After tuning** (`65498a6`) | `64×64` | `4 ms` | `5s` | `7,999.6` (`74.49`) | `0` | `0` | `0` | `LEADER` (`100.0%`) | `0.0us` | **PASS** |
+| Win ↔ macOS (USB 3.0) | **After tuning** (`65498a6`) | `32×32` | `4 ms` | `302s` | `3,996` (`37.21`) | `1,182,140` | **`0`** | `1` | `LOCKED` (`100.0%`) | `365.8us / 1305.8us / 30797.2us` | **WARN** |
+| Win ↔ macOS (baseline) | **Before tuning** (`3d8c4ff`) | `64×64` | `4 ms` | `302s` | `2,809` (`26.15`) | `2,044,980` | `322,528` | `10,351` | `LOCKED` (`99.9%`) | `2326.8us / 6988.1us / 20046.4us` | **FAIL** |
+| Win ↔ macOS (tuned, first run) | **After tuning** (`65498a6`) | `64×64` | `4 ms` | `302s` | `2,805` (`26.12`) | `2,034,947` | `351,901` | `612` | `LOCKED` (`100.0%`) | `1973.1us / 5808.2us / 21903.1us` | **FAIL** |
+| Win ↔ macOS (tuned, USB 3.0 re-test) | **After tuning** (`65498a6`) | `64×64` | `4 ms` | `302s` | `3,058` (`28.48`) | `1,990,189` | `422,999` | `634` | `LOCKED` (`100.0%`) | `2160.3us / 6383.4us / 21500.3us` | **FAIL** |
 
 ### Key Technical Findings
-1. **`32×32 @ 4 ms` is rock-solid over USB 3.0 Gigabit Ethernet:** Sustained **`3,996 pkt/s`** (`37.21 Mbps`) TX and **`1,182,140`** RX packets over 5 minutes with **`0` packet loss**, `100.0%` PTP lock (`365.8 µs` average offset), and only 1 late tick in 302 seconds — exceeding the `32×32` channel limit of a Midas M32 + DN32-DANTE.
-2. **Engine optimization impact:** Switching hot-path counters to lock-free atomics, increasing `SO_RCVBUF` to `2 MB` per RX route, and elevating RX/PTP thread priorities reduced `64×64` `late_ticks` by ~**16×** (`10,351` → `612–634`) and stabilized PTP lock at **`100.0%`**.
+1. **Before vs. After `Aes67Engine` Tuning (`65498a6`):**
+   - **Before tuning (`3d8c4ff`):** `8` RX threads and `io_loop` contended on `stats_mutex_` on every packet, sockets used default OS buffer sizes, and RX/PTP threads ran at normal OS priority — resulting in **`10,351` late ticks** over 5 minutes at `64×64`.
+   - **After tuning (`65498a6`):** Switched hot-path counters to lock-free atomics, increased `SO_RCVBUF` to `2 MB` per RX route (`1 MB` `SO_SNDBUF`), and elevated RX/PTP thread priorities (`THREAD_PRIORITY_HIGHEST` / `QOS_CLASS_USER_INTERACTIVE`). This cut `64×64` `late_ticks` by ~**16×–17×** (`10,351` → `612–634`) and stabilized PTP lock at **`100.0%`**.
+2. **`32×32 @ 4 ms` is rock-solid over USB 3.0 Gigabit Ethernet:** Sustained **`3,996 pkt/s`** (`37.21 Mbps`) TX and **`1,182,140`** RX packets over 5 minutes with **`0` packet loss**, `100.0%` PTP lock (`365.8 µs` average offset), and only 1 late tick in 302 seconds — exceeding the `32×32` channel limit of a Midas M32 + DN32-DANTE.
 3. **USB Ethernet NIC saturation at `64×64` bidirectional:** While TX-only `64 ch` sustains full **`7,999.6 pkt/s` (`74.49 Mbps`, `0` late)** and the MacBook Pro `A1708` peer actually transmitted **`7,990.7 pkt/s`** (`1,990,189 + 422,999` packets over `302 s`), simultaneous `64×64` bidirectional traffic (`8 TX + 8 RX` flows = `16,000 pkt/s`) saturates the Windows TP-LINK USB 3.0 Ethernet adapter/inbox driver (`10.5.920.2015`), capping Windows TX at `3,058 pkt/s` and dropping RX packets. A built-in PCIe/Thunderbolt Gigabit NIC is recommended for sustained `64×64` bidirectional loads.
