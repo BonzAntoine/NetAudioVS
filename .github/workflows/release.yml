@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.4.1)'
+        description: 'Release tag (e.g. v0.4.2)'
         required: false
         default: ''
 
@@ -62,18 +62,23 @@ jobs:
           Open-standard **AES67** (PTPv2 IEEE 1588-2008, SAP/SDP, RTP PCM) virtual soundcard for **Windows 10/11 (x64)** and **macOS ≥ 12** (`x86_64` + `arm64` Universal Binary).
 
           ### Downloads
-          - **Windows (`NetAudioVS-v0.4.1-Win64-Setup.exe`):** Standalone installer containing `NetAudioVSControl.exe`, `netaudiovs.exe`, **ASIO driver** (`NetAudioVS_ASIO.dll`), and **WDM/WaveRT driver** (`NetAudioVS_WaveRT.sys` — 8 stereo pairs `NetAudioVS TX1-2..15-16` & `RX1-2..15-16`).
+          - **Windows (`NetAudioVS-v0.4.2-Win64-Setup.exe`):** Standalone installer containing `NetAudioVSControl.exe`, `netaudiovs.exe`, **ASIO driver** (`NetAudioVS_ASIO.dll`), and **WDM/WaveRT driver** (`NetAudioVS_WaveRT.sys` — 8 stereo pairs `NetAudioVS TX1-2..15-16` & `RX1-2..15-16`).
           - **macOS (`NetAudioVS-*-macOS.pkg`):** Universal Binary installer (`x86_64;arm64`) installing `/Applications/NetAudioVS.app` (with bundled `netaudiovs` daemon) and `/Library/Audio/Plug-Ins/HAL/NetAudioVS.driver`, and automatically restarting `coreaudiod`.
 
           ### Installation Notes
           - **macOS Gatekeeper:** Because the `.pkg` is ad-hoc signed (without a paid Apple Developer ID), right-click the `.pkg` → **Open** (or allow via **System Settings → Privacy & Security → Open Anyway**). *(Note: Universal Binary includes `arm64`, though Apple Silicon runtime has not been tested on physical hardware yet.)*
-          - **Windows Test Signing:** The WDM WaveRT driver uses a local self-signed Test Signing certificate; `NetAudioVS-v0.4.1-Win64-Setup.exe` handles Test Mode setup automatically (a reboot may be requested). If you only need **ASIO + WASAPI**, Test Mode is not required.
+          - **Windows Test Signing:** The WDM WaveRT driver uses a local self-signed Test Signing certificate; `NetAudioVS-v0.4.2-Win64-Setup.exe` handles Test Mode setup automatically (a reboot may be requested). If you only need **ASIO + WASAPI**, Test Mode is not required.
+
+          ### Highlights in v0.4.2
+          - **Real-time `Aes67Engine` tuning (`65498a6`):** Lock-free hot-path stats (`std::atomic`), `2 MB` `SO_RCVBUF` / `1 MB` `SO_SNDBUF` socket buffers, and elevated RX/PTP thread priorities (`THREAD_PRIORITY_HIGHEST` / `QOS_CLASS_USER_INTERACTIVE`), cutting `64×64` late ticks by ~16×–17× and locking PTP at `100.0%`.
+          - **Built-in soak benchmark CLI (`netaudiovs bench`):** Automated TX/RX throughput, packet loss, late ticks, and PTP jitter percentile (`avg` / `p95` / `max`) reporting with Markdown output (`docs/BENCHMARKS.md`).
+          - **macOS `.pkg` installer fix (`454baac`):** Disabled `pkgbuild` bundle relocation so `NetAudioVS.app` always installs cleanly into `/Applications`.
 
           ### Highlights in v0.4.1
           - Added **`48x48`** (`6 × 8 ch` TX flows) channel preset alongside `2x2`–`64x64`.
           - Split Windows WDM WaveRT into **8 independent stereo pairs**: `NetAudioVS TX1-2..TX15-16` (Playback) & `NetAudioVS RX1-2..RX15-16` (Recording).
           - Fixed PTPv2 `off=` telemetry to display actual servo tracking phase error (`0ns` when `LEADER`).
-          - Fixed Windows header title width (`NetAudioVS v0.4.1`), `Channels` dropdown height (`64x64` visible), and installer UI version display.
+          - Fixed Windows header title width (`NetAudioVS v0.4.2`), `Channels` dropdown height (`64x64` visible), and installer UI version display.
 
           Full details: [CHANGELOG.md](CHANGELOG.md) · [User Guide](docs/USER_GUIDE.md)
           EOF

@@ -2,6 +2,25 @@
 
 All notable changes to the **NetAudioVS** (formerly **OpenDVS**) project are documented in this file.
 
+## [0.4.2] - 2026-12-10
+
+### Added
+- **Built-in Soak Benchmark CLI (`netaudiovs bench`, `src/cli/main.cpp`, `docs/BENCHMARKS.md`):**
+  - Added an automated `netaudiovs bench` subcommand measuring TX/RX packet rate & bandwidth, packet loss, late ticks, and PTPv2 lock % + `avg` / `p95` / `max` jitter percentiles, with `--label` and `--out` Markdown table export.
+  - Published measured Windows ↔ macOS (`32×32`, `64×64`, and `Local TX-only`) benchmark results and full hardware/NIC testbench specs in `docs/BENCHMARKS.md`.
+
+### Changed
+- **Real-time `Aes67Engine` Tuning (`include/dvs/aes67_engine.hpp`, `src/core/aes67_engine.cpp`, `src/core/net_socket.cpp`, `src/core/ptp_clock.cpp`):**
+  - Replaced hot-path `stats_mutex_` locking across RX threads and `io_loop` with lock-free `std::atomic` counters.
+  - Increased `SO_RCVBUF` to `2 MB` per RX route and `SO_SNDBUF` to `1 MB`.
+  - Elevated RX and PTP thread priorities (`THREAD_PRIORITY_HIGHEST` on Windows, `QOS_CLASS_USER_INTERACTIVE` on macOS), cutting `64×64` `late_ticks` by ~**16×–17×** (`10,351` → `612–634`) and stabilizing PTPv2 lock at **`100.0%`**.
+- **Version Metadata:**
+  - Bumped version metadata across CMake, core (`kVersionString`), Windows Control Panel/Installer (`NetAudioVS-v0.4.2-Win64-Setup.exe`), macOS bundles/installer (`NetAudioVS-v0.4.2-macOS.pkg`), and documentation to `0.4.2`.
+
+### Fixed
+- **macOS `.pkg` Bundle Relocation (`installer/macos/build_pkg.sh`):**
+  - Disabled `pkgbuild` bundle relocation via `--component-plist` + `productbuild` so `NetAudioVS.app` always installs into `/Applications` instead of relocating to a pre-existing local build directory.
+
 ## [0.4.1] - 2026-12-10
 
 ### Added

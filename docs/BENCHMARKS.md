@@ -91,7 +91,7 @@ Example `--out bench_results.md` output:
 
 ---
 
-## Measured Benchmark Results (`v0.4.1`)
+## Measured Benchmark Results (`v0.4.2`)
 
 ### Test Environment & Hardware
 

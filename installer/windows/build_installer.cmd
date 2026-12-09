@@ -54,7 +54,7 @@ copy /Y "!WDM_PKG!\NetAudioVS_WaveRT.sys" "!DIST_WDM!\" >nul
 copy /Y "!WDM_PKG!\NetAudioVS_WaveRT.inf" "!DIST_WDM!\" >nul
 copy /Y "!WDM_PKG!\netaudiovs_wavert.cat" "!DIST_WDM!\" >nul
 
-set "VER=0.4.1"
+set "VER=0.4.2"
 for /f "tokens=2 delims=v" %%V in ('"%ROOT%\build-win-msvc\Release\netaudiovs.exe" --version') do set "VER=%%V"
 
 echo === Step 5: Package standalone NetAudioVS-v!VER!-Win64-Setup.exe ===

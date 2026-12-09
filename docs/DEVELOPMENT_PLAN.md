@@ -22,10 +22,10 @@ This document tracks the current implementation status of each module in the **N
 | **macOS UI** | `apps/macos/main.swift`, `build_app.sh` | **Done (Intel verified)** | SwiftUI 3-pane control panel (`2×2`–`64×64` incl. `48×48`), universal `x86_64;arm64` build. |
 | **Windows UI** | `apps/windows/main.cpp` | **Done & Live-Verified** | Native Win32 3-pane panel (Routing Matrix, Control Panel, Level Meters, WASAPI In/Loopback/Out). Live-tested with Midas M32 + DN32-DANTE and macOS. |
 | **Windows ASIO** | `drivers/windows/asio/` | **Done & Live-Verified** | ASIO COM DLL (`NetAudioVS_ASIO.dll`) ↔ `ShmBridge` up to `64×64`; `test_asio_driver` passing and live-tested. |
-| **Windows WDM** | `drivers/windows/wdm_wavert/` | **Done & Live-Verified** | Kernel PortCls WaveRT driver (`NetAudioVS_WaveRT.sys`) exposing 8 stereo pairs (`NetAudioVS TX1-2..15-16` & `RX1-2..15-16`) via `IOCTL_NETAUDIOVS_EXCHANGE_AUDIO` + Test Signing + `NetAudioVS-v0.4.1-Win64-Setup.exe`. |
+| **Windows WDM** | `drivers/windows/wdm_wavert/` | **Done & Live-Verified** | Kernel PortCls WaveRT driver (`NetAudioVS_WaveRT.sys`) exposing 8 stereo pairs (`NetAudioVS TX1-2..15-16` & `RX1-2..15-16`) via `IOCTL_NETAUDIOVS_EXCHANGE_AUDIO` + Test Signing + `NetAudioVS-v0.4.2-Win64-Setup.exe`. |
 
-> **Latest validation (`v0.4.1`):**
-> - **Windows x64:** `.\installer\windows\build_installer.cmd` → `ctest` **4/4 passed**, `NetAudioVS_WaveRT.sys` signed & loaded, standalone `dist/NetAudioVS-v0.4.1-Win64-Setup.exe` built, and **Windows ↔ Midas M32 + DN32-DANTE** bidirectional AES67 + PTPv2 lock verified live.
+> **Latest validation (`v0.4.2`):**
+> - **Windows x64:** `.\installer\windows\build_installer.cmd` → `ctest` **4/4 passed**, `NetAudioVS_WaveRT.sys` signed & loaded, standalone `dist/NetAudioVS-v0.4.2-Win64-Setup.exe` built, and **Windows ↔ Midas M32 + DN32-DANTE** bidirectional AES67 + PTPv2 lock verified live.
 > - **macOS ↔ Windows:** Bidirectional `16×16` AES67 streaming & PTPv2 sync verified live on Intel macOS (`lost=0`).
 
 ---
@@ -35,7 +35,7 @@ This document tracks the current implementation status of each module in the **N
 1. **Completed Milestones:**
    - Phase 1: Core AES67 engine (`PTPv2`, `SAP/SDP`, `RTP`, `ShmBridge`, `WASAPI`, `WdmBridge`) and CLI (`netaudiovs`).
    - Phase 2: macOS CoreAudio HAL driver (`NetAudioVS.driver`) and SwiftUI 3-pane Control Panel (`NetAudioVS.app`).
-   - Phase 3: Windows Win32 3-pane Control Panel, ASIO driver (`NetAudioVS_ASIO.dll`), 8-pair stereo WDM/WaveRT driver (`NetAudioVS_WaveRT.sys`), and standalone `NetAudioVS-v0.4.1-Win64-Setup.exe`.
+   - Phase 3: Windows Win32 3-pane Control Panel, ASIO driver (`NetAudioVS_ASIO.dll`), 8-pair stereo WDM/WaveRT driver (`NetAudioVS_WaveRT.sys`), and standalone `NetAudioVS-v0.4.2-Win64-Setup.exe`.
 2. **Remaining / Next Work:**
    - **macOS Hardware Tests:** Live `macOS ↔ Midas M32 + DN32-DANTE` verification and **Apple Silicon (`arm64`)** runtime testing.
    - **High-Channel Soak Test:** 30–60 minute **`64×64`** multitrack recording soak test across `4 ms` / `6 ms` / `10 ms`.

@@ -254,7 +254,7 @@ final class Daemon: ObservableObject {
     let binary: String
     static let appVersion: String =
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.4.1"
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "0.4.2"
 
     init() {
         binary = Daemon.locateBinary()

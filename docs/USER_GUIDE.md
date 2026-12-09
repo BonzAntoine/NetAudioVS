@@ -27,8 +27,8 @@
 
 ## 2. Windows Installation
 
-### Installing with `NetAudioVS-v0.4.1-Win64-Setup.exe`
-1. Run **`NetAudioVS-v0.4.1-Win64-Setup.exe`** as Administrator.
+### Installing with `NetAudioVS-v0.4.2-Win64-Setup.exe`
+1. Run **`NetAudioVS-v0.4.2-Win64-Setup.exe`** as Administrator.
 2. Select the components you need:
    - **`NetAudioVS Control Panel, WASAPI Bridge & AES67 Daemon` (Required):** Installs the core app and daemon into `C:\Program Files\NetAudioVS\`.
    - **`NetAudioVS ASIO Driver`:** For DAWs (Reaper, Cubase, Studio One, Adobe Audition, etc.). **Works without Windows Test Mode.**
@@ -53,8 +53,8 @@
 > [!NOTE]
 > The build system targets Universal Binary (`x86_64` + `arm64`) by default, but **Apple Silicon Macs have not been tested yet** (all macOS testing so far was done on Intel macOS).
 
-### Option A: Installing with `NetAudioVS-v0.4.1-macOS.pkg` (Recommended)
-1. Download **`NetAudioVS-v0.4.1-macOS.pkg`** from GitHub Releases.
+### Option A: Installing with `NetAudioVS-v0.4.2-macOS.pkg` (Recommended)
+1. Download **`NetAudioVS-v0.4.2-macOS.pkg`** from GitHub Releases.
 2. Right-click the `.pkg` → **Open** (required for ad-hoc signed packages in macOS Gatekeeper) and follow the installer prompts.
    - This installs **`/Applications/NetAudioVS.app`** (with the bundled `netaudiovs` engine), **`/Library/Audio/Plug-Ins/HAL/NetAudioVS.driver`**, and restarts `coreaudiod` automatically.
 

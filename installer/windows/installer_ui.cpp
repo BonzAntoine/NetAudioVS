@@ -257,7 +257,7 @@ void run_installation(InstallOptions opts) {
     const std::wstring uninstKey = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NetAudioVS";
     set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayName", L"NetAudioVS Virtual Soundcard (ASIO + WDM + WASAPI)");
     set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"Publisher", L"NetAudioVS");
-    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayVersion", L"0.4.1");
+    set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"DisplayVersion", L"0.4.2");
     set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"InstallLocation", installDir);
     set_reg_sz(HKEY_LOCAL_MACHINE, uninstKey, L"UninstallString", L"\"" + installDir + L"\\uninstall.cmd\"");
     set_reg_dword(HKEY_LOCAL_MACHINE, uninstKey, L"NoModify", 1);
@@ -344,7 +344,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
             return c;
         };
-        mk(L"STATIC", L"NetAudioVS v0.4.1 \u2014 Select components to install automatically:", 0, 16, 14, 500, 20, 0);
+        mk(L"STATIC", L"NetAudioVS v0.4.2 \u2014 Select components to install automatically:", 0, 16, 14, 500, 20, 0);
         g_chkCore = mk(L"BUTTON", L"NetAudioVS Control Panel, WASAPI Bridge & AES67 Daemon (C:\\Program Files\\NetAudioVS)", BS_AUTOCHECKBOX, 20, 38, 480, 22, ID_CHK_CORE);
         g_chkAsio = mk(L"BUTTON", L"NetAudioVS ASIO Driver (for Reaper, Cubase, Studio One, etc.)", BS_AUTOCHECKBOX, 20, 62, 480, 22, ID_CHK_ASIO);
         g_chkWdm = mk(L"BUTTON", L"NetAudioVS WDM WaveRT Driver (Windows Sound / OBS / Browser)", BS_AUTOCHECKBOX, 20, 86, 480, 22, ID_CHK_WDM);
@@ -361,7 +361,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                    16, 172, 508, 170, ID_LOG);
         g_btnInstall = mk(L"BUTTON", L"Install", BS_DEFPUSHBUTTON, 344, 354, 86, 28, ID_BTN_INSTALL);
         g_btnClose = mk(L"BUTTON", L"Close", 0, 438, 354, 86, 28, ID_BTN_CLOSE);
-        append_log(L"Ready to install NetAudioVS v0.4.1.\r\n");
+        append_log(L"Ready to install NetAudioVS v0.4.2.\r\n");
         return 0;
     }
     case WM_COMMAND: {
@@ -453,7 +453,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int show) {
     RegisterClassW(&wc);
 
     g_wnd = CreateWindowExW(
-        0, wc.lpszClassName, L"NetAudioVS v0.4.1 Setup (x64)",
+        0, wc.lpszClassName, L"NetAudioVS v0.4.2 Setup (x64)",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, 556, 430,
         nullptr, nullptr, inst, nullptr);

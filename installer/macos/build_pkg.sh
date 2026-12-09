@@ -20,7 +20,7 @@ done
 
 if [[ -z "$version" ]]; then
     version="$(sed -n 's/.*kVersionString = "\([^"]*\)".*/\1/p' "$root/include/dvs/types.hpp" | head -n1)"
-    version="${version:-0.4.1}"
+    version="${version:-0.4.2}"
 fi
 
 if [[ $do_build -eq 1 || ! -d "$build_dir/NetAudioVS.driver" || ! -x "$build_dir/netaudiovs" ]]; then

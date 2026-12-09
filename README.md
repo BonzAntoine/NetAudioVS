@@ -26,7 +26,7 @@ NetAudioVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP
 
 ## Screenshots
 
-### Windows Control Panel (`NetAudioVS v0.4.1`)
+### Windows Control Panel (`NetAudioVS v0.4.2`)
 
 <p align="center">
   <img alt="NetAudioVS Windows Control Panel — 16x16 Routing Matrix, Level Meters, and PTPv2 Status" src="docs/assets/screenshot-windows-running.png" width="100%">
@@ -50,7 +50,7 @@ NetAudioVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP
   <sub>Windows Resource Monitor during bidirectional 16×16 streaming: 2 TX + 2 RX RTP multicast flows (<code>239.69.x.x:5004</code>), PTPv2 (<code>224.0.1.129:319/320</code>), and SAP/SDP (<code>239.255.255.255:9875</code>) using ~2% of Ethernet.</sub>
 </p>
 
-### macOS Control Panel (`NetAudioVS v0.4.1`)
+### macOS Control Panel (`NetAudioVS v0.4.2`)
 
 <p align="center">
   <img alt="NetAudioVS macOS Control Panel — 16x16 Routing Matrix, Level Meters, and PTPv2 LOCKED Status" src="docs/assets/screenshot-macos-running.png" width="100%">
@@ -77,8 +77,8 @@ NetAudioVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP
 - **Flows:** Auto-split into **8-channel AES67 multicast flows** (e.g., `6 × 8 ch` for `48×48`, `8 × 8 ch` for `64×64`) for Dante Brooklyn III compatibility.
 - **Clocking:** **PTPv2 (IEEE 1588-2008) Domain 0** Follower + optional Leader fallback.
 - **Platforms:**
-  - **macOS ≥ 12 (Monterey+):** CoreAudio HAL `AudioServerPlugIn` (`NetAudioVS.driver`, Universal Binary `x86_64;arm64`, up to `64×64`) + native SwiftUI Control Panel (`NetAudioVS-v0.4.1-macOS.pkg`). *(Verified on Intel macOS; **Apple Silicon `arm64` runtime has not been tested on physical hardware yet** — M-series testers welcome!)*
-  - **Windows 10/11 (x64):** ASIO (`NetAudioVS_ASIO.dll`, up to `64×64`), WDM/WaveRT (`NetAudioVS_WaveRT.sys`, 8 stereo pairs **`NetAudioVS TX1-2..15-16`** & **`RX1-2..15-16`**), WASAPI bridge (`In` / `Loopback` / `Out`), and standalone installer (`NetAudioVS-v0.4.1-Win64-Setup.exe`).
+  - **macOS ≥ 12 (Monterey+):** CoreAudio HAL `AudioServerPlugIn` (`NetAudioVS.driver`, Universal Binary `x86_64;arm64`, up to `64×64`) + native SwiftUI Control Panel (`NetAudioVS-v0.4.2-macOS.pkg`). *(Verified on Intel macOS; **Apple Silicon `arm64` runtime has not been tested on physical hardware yet** — M-series testers welcome!)*
+  - **Windows 10/11 (x64):** ASIO (`NetAudioVS_ASIO.dll`, up to `64×64`), WDM/WaveRT (`NetAudioVS_WaveRT.sys`, 8 stereo pairs **`NetAudioVS TX1-2..15-16`** & **`RX1-2..15-16`**), WASAPI bridge (`In` / `Loopback` / `Out`), and standalone installer (`NetAudioVS-v0.4.2-Win64-Setup.exe`).
 
 ---
 
@@ -114,7 +114,7 @@ NetAudioVS/
 
 ---
 
-## Current Development Status (`v0.4.1`)
+## Current Development Status (`v0.4.2`)
 
 See [CHANGELOG.md](CHANGELOG.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) for details.
 
@@ -126,7 +126,7 @@ See [CHANGELOG.md](CHANGELOG.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and 
     - Build & package: `cmake -S . -B build -DNETAUDIOVS_BUILD_MACOS_DRIVER=ON && cmake --build build && ./apps/macos/build_app.sh && ./installer/macos/build_pkg.sh` (or install HAL manually with `sudo ./drivers/macos_hal/install_macos_driver.sh`).
   - **Windows (`10/11`, tested on x64):**
     - Native Win32 3-pane Control Panel (`apps/windows/NetAudioVSControl.exe`).
-    - ASIO driver (`NetAudioVS_ASIO.dll`), kernel-mode WDM/WaveRT driver (`NetAudioVS_WaveRT.sys`), WASAPI bridge (`In` / `Loopback` / `Out`), and standalone installer (`dist/NetAudioVS-v0.4.1-Win64-Setup.exe`).
+    - ASIO driver (`NetAudioVS_ASIO.dll`), kernel-mode WDM/WaveRT driver (`NetAudioVS_WaveRT.sys`), WASAPI bridge (`In` / `Loopback` / `Out`), and standalone installer (`dist/NetAudioVS-v0.4.2-Win64-Setup.exe`).
     - Windows `ctest`: **4/4 passed** (`test_aes67`, `test_wdm_contract`, `test_wasapi_bridge`, `test_asio_driver`).
   - **Cross-Platform & Hardware Verification:**
     - Live **16×16 bidirectional** AES67 streaming and PTPv2 clock sync verified between `NetAudioVS-Win` and `NetAudioVS-Mac` (`lost=0`).
