@@ -26,18 +26,22 @@ NetAudioVS is an open-standard **AES67** (IEEE 1588-2008 PTPv2, SAP/SDP, and RTP
 
 ## Screenshots
 
-### Windows Control Panel (`NetAudioVS v0.4.0`)
+### Windows Control Panel (`NetAudioVS v0.4.1`)
 
 <p align="center">
   <img alt="NetAudioVS Windows Control Panel — 16x16 Routing Matrix, Level Meters, and PTPv2 Status" src="docs/assets/screenshot-windows-running.png" width="100%">
 </p>
 <p align="center">
-  <sub>3-pane Control Panel running 16×16 AES67 routing between <code>NetAudioVS-Mac</code> and <code>NetAudioVS-Win</code> with live RX level meters and PTPv2 telemetry.</sub>
+  <sub>3-pane Control Panel running bidirectional 16×16 AES67 routing between <code>NetAudioVS-Mac</code> and <code>NetAudioVS-Win</code> with live TX/RX level meters and PTPv2 telemetry.</sub>
 </p>
 
-| Channel Presets (`2×2` – `64×64`) | Latency Buffers (`4 ms` / `6 ms` / `10 ms`) |
+| Channel Presets (`2×2` – `64×64`, incl. `48×48`) | Latency Buffers (`4 ms` / `6 ms` / `10 ms`) |
 | :---: | :---: |
 | <img alt="NetAudioVS Channel Presets" src="docs/assets/screenshot-windows-channels.png" width="100%"> | <img alt="NetAudioVS Latency Options" src="docs/assets/screenshot-windows-latency.png" width="100%"> |
+
+| WDM Playback Endpoints (`NetAudioVS TX1-2..15-16`) | WDM Recording Endpoints (`NetAudioVS RX1-2..15-16`) |
+| :---: | :---: |
+| <img alt="NetAudioVS Windows WDM Playback Endpoints" src="docs/assets/screenshot-windows-wdm-playback.png" width="340"> | <img alt="NetAudioVS Windows WDM Recording Endpoints" src="docs/assets/screenshot-windows-wdm-recording.png" width="340"> |
 
 ### macOS Control Panel (`NetAudioVS v0.4.0`)
 
