@@ -1155,7 +1155,7 @@ void layout(int w, int h) {
     int halfW = (cardW - 2 * pad - 12) / 2;
     MoveWindow(GetDlgItem(win, 1104), centerX + pad, y + 8, halfW, 16, TRUE);
     MoveWindow(GetDlgItem(win, 1106), centerX + pad + halfW + 12, y + 8, halfW, 16, TRUE);
-    MoveWindow(chModeBox, centerX + pad, y + 26, halfW, 200, TRUE);
+    MoveWindow(chModeBox, centerX + pad, y + 26, halfW, 260, TRUE);
     MoveWindow(latBox, centerX + pad + halfW + 12, y + 26, halfW, 180, TRUE);
 
     MoveWindow(GetDlgItem(win, 1107), centerX + pad, y + 66, 120, 22, TRUE);
@@ -2048,7 +2048,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ifaceBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, IFACE, fBody);
         refreshBtn = add(WC_BUTTON, L"Refresh", BS_OWNERDRAW, REFRESH, fBold);
 
-        chModeBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_TABSTOP, TX, fBody);
+        chModeBox = add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, TX, fBody);
         for (auto s : {L"2x2", L"4x4", L"8x8", L"16x16", L"32x32", L"48x48", L"64x64"}) {
             SendMessageW(chModeBox, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s));
         }
