@@ -28,6 +28,7 @@ public:
     bool set_multicast_loop(bool enabled);
     bool set_dscp(uint8_t dscp_value);
     bool set_recv_timeout_ms(uint32_t timeout_ms);
+    bool set_socket_buffers(int rcvbuf_bytes, int sndbuf_bytes);
 
     int send_to(const uint8_t* data, size_t len, const std::string& dest_ip, uint16_t dest_port);
     int recv_from(uint8_t* data, size_t max_len, std::string* src_ip = nullptr, uint16_t* src_port = nullptr);

@@ -186,6 +186,24 @@ bool NetSocket::set_recv_timeout_ms(uint32_t timeout_ms) {
 #endif
 }
 
+bool NetSocket::set_socket_buffers(int rcvbuf_bytes, int sndbuf_bytes) {
+    if (!is_open()) return false;
+    bool ok = true;
+    if (rcvbuf_bytes > 0) {
+        if (::setsockopt(fd_, SOL_SOCKET, SO_RCVBUF,
+                         reinterpret_cast<const char*>(&rcvbuf_bytes), sizeof(rcvbuf_bytes)) != 0) {
+            ok = false;
+        }
+    }
+    if (sndbuf_bytes > 0) {
+        if (::setsockopt(fd_, SOL_SOCKET, SO_SNDBUF,
+                         reinterpret_cast<const char*>(&sndbuf_bytes), sizeof(sndbuf_bytes)) != 0) {
+            ok = false;
+        }
+    }
+    return ok;
+}
+
 int NetSocket::send_to(const uint8_t* data, size_t len, const std::string& dest_ip, uint16_t dest_port) {
     if (!is_open()) return -1;
     sockaddr_in addr{};

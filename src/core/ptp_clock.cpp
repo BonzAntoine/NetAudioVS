@@ -5,6 +5,15 @@
 #include <cstdio>
 #include <cstring>
 
+#ifdef _WIN32
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+  #include <windows.h>
+#elif defined(__APPLE__)
+  #include <pthread.h>
+#endif
+
 namespace dvs {
 
 namespace {
@@ -187,6 +196,11 @@ void PtpClock::stop() {
 }
 
 void PtpClock::event_loop() {
+#ifdef _WIN32
+    ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+#elif defined(__APPLE__)
+    ::pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
     uint8_t buf[512]{};
     while (running_) {
         int n = event_sock_.recv_from(buf, sizeof(buf));

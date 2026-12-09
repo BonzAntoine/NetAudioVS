@@ -150,6 +150,14 @@ private:
 
     mutable std::mutex stats_mutex_;
     EngineStats stats_;
+    std::atomic<uint64_t> tx_packets_atomic_{0};
+    std::atomic<uint64_t> tx_bytes_atomic_{0};
+    std::atomic<uint64_t> rx_packets_atomic_{0};
+    std::atomic<uint64_t> rx_sequence_lost_atomic_{0};
+    std::atomic<uint64_t> tx_shm_underruns_atomic_{0};
+    std::atomic<uint64_t> late_ticks_atomic_{0};
+    std::atomic<uint64_t> tx_clips_atomic_{0};
+    std::atomic<uint64_t> rx_clips_atomic_{0};
     std::vector<float> tx_block_;
     std::vector<float> wdm_tx_block_;
     std::vector<float> wasapi_tx_block_;

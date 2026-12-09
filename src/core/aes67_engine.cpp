@@ -161,6 +161,7 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
         return false;
     }
     tx_socket_.set_dscp(46); // EF
+    tx_socket_.set_socket_buffers(0, 1024 * 1024);
 
     ptp_.start(config_.bind_interface_ip, kAes67PtpDomain, config_.ptp_leader_fallback);
 
@@ -191,6 +192,14 @@ bool Aes67Engine::start(const EngineConfig& config, std::string* error) {
         stats_.active_tx_channels = config_.tx_channels;
         stats_.active_rx_channels = config_.rx_channels;
     }
+    tx_packets_atomic_.store(0, std::memory_order_relaxed);
+    tx_bytes_atomic_.store(0, std::memory_order_relaxed);
+    rx_packets_atomic_.store(0, std::memory_order_relaxed);
+    rx_sequence_lost_atomic_.store(0, std::memory_order_relaxed);
+    tx_shm_underruns_atomic_.store(0, std::memory_order_relaxed);
+    late_ticks_atomic_.store(0, std::memory_order_relaxed);
+    tx_clips_atomic_.store(0, std::memory_order_relaxed);
+    rx_clips_atomic_.store(0, std::memory_order_relaxed);
 
     const uint32_t frames = std::max<uint32_t>(1, config_.sample_rate / 1000);
     tx_block_.assign(static_cast<size_t>(frames) * config_.tx_channels, 0.0f);
@@ -352,6 +361,7 @@ bool Aes67Engine::ensure_rx_route_locked(const RxRouteConfig& route, RxRouteStat
             delete state;
             return false;
         }
+        state->socket.set_socket_buffers(2 * 1024 * 1024, 0);
         state->active.store(true);
         state->thread = std::thread(&Aes67Engine::rx_loop, this, state);
     }
@@ -756,8 +766,7 @@ void Aes67Engine::io_loop() {
 
         if (std::chrono::steady_clock::now() > next + std::chrono::milliseconds(15)) {
             // Fell severely behind (>15 ms stall): resync instead of bursting.
-            std::lock_guard<std::mutex> lk(stats_mutex_);
-            ++stats_.late_ticks;
+            late_ticks_atomic_.fetch_add(1, std::memory_order_relaxed);
             next = std::chrono::steady_clock::now();
         }
         if ((tick % 100) == 0) {
@@ -870,11 +879,8 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
     }
 
     if (tx_flows_.empty()) {
-        if (tick_tx_underruns > 0 || tick_tx_clips > 0) {
-            std::lock_guard<std::mutex> lk(stats_mutex_);
-            stats_.tx_shm_underruns += tick_tx_underruns;
-            stats_.tx_clips += tick_tx_clips;
-        }
+        if (tick_tx_underruns > 0) tx_shm_underruns_atomic_.fetch_add(tick_tx_underruns, std::memory_order_relaxed);
+        if (tick_tx_clips > 0) tx_clips_atomic_.fetch_add(tick_tx_clips, std::memory_order_relaxed);
         return;
     }
     const uint32_t timestamp = next_tx_timestamp(tx_rtp_ts_, has_tx_rtp_ts_, ptp_ns,
@@ -906,13 +912,10 @@ void Aes67Engine::tx_tick(uint64_t tick, uint32_t frames, uint64_t ptp_ns) {
         }
     }
 
-    if (tick_tx_packets > 0 || tick_tx_underruns > 0 || tick_tx_clips > 0) {
-        std::lock_guard<std::mutex> lk(stats_mutex_);
-        stats_.tx_packets += tick_tx_packets;
-        stats_.tx_bytes += tick_tx_bytes;
-        stats_.tx_shm_underruns += tick_tx_underruns;
-        stats_.tx_clips += tick_tx_clips;
-    }
+    if (tick_tx_packets > 0) tx_packets_atomic_.fetch_add(tick_tx_packets, std::memory_order_relaxed);
+    if (tick_tx_bytes > 0) tx_bytes_atomic_.fetch_add(tick_tx_bytes, std::memory_order_relaxed);
+    if (tick_tx_underruns > 0) tx_shm_underruns_atomic_.fetch_add(tick_tx_underruns, std::memory_order_relaxed);
+    if (tick_tx_clips > 0) tx_clips_atomic_.fetch_add(tick_tx_clips, std::memory_order_relaxed);
 }
 
 void Aes67Engine::rx_tick(uint32_t frames) {
@@ -967,6 +970,11 @@ void Aes67Engine::rx_tick(uint32_t frames) {
 }
 
 void Aes67Engine::rx_loop(RxRouteState* route) {
+#ifdef _WIN32
+    ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+#elif defined(__APPLE__)
+    ::pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
     std::vector<uint8_t> buffer(2048);
     std::vector<float> decoded;
     decoded.reserve(static_cast<size_t>(kMaxChannelsPerAes67Flow) * 256);
@@ -1028,10 +1036,9 @@ void Aes67Engine::rx_loop(RxRouteState* route) {
             route->jitter.push_packet(header.timestamp, decoded.data(), frames);
         }
 
-        std::lock_guard<std::mutex> lk(stats_mutex_);
-        ++stats_.rx_packets;
-        stats_.rx_sequence_lost += lost;
-        stats_.rx_clips += rx_clip_samples;
+        rx_packets_atomic_.fetch_add(1, std::memory_order_relaxed);
+        if (lost > 0) rx_sequence_lost_atomic_.fetch_add(lost, std::memory_order_relaxed);
+        if (rx_clip_samples > 0) rx_clips_atomic_.fetch_add(rx_clip_samples, std::memory_order_relaxed);
     }
 }
 
@@ -1044,8 +1051,19 @@ uint8_t Aes67Engine::encode_meter_level(float peak) {
 }
 
 EngineStats Aes67Engine::stats() const {
-    std::lock_guard<std::mutex> lk(stats_mutex_);
-    EngineStats s = stats_;
+    EngineStats s;
+    {
+        std::lock_guard<std::mutex> lk(stats_mutex_);
+        s = stats_;
+    }
+    s.tx_packets = tx_packets_atomic_.load(std::memory_order_relaxed);
+    s.tx_bytes = tx_bytes_atomic_.load(std::memory_order_relaxed);
+    s.rx_packets = rx_packets_atomic_.load(std::memory_order_relaxed);
+    s.rx_sequence_lost = rx_sequence_lost_atomic_.load(std::memory_order_relaxed);
+    s.tx_shm_underruns = tx_shm_underruns_atomic_.load(std::memory_order_relaxed);
+    s.late_ticks = late_ticks_atomic_.load(std::memory_order_relaxed);
+    s.tx_clips = tx_clips_atomic_.load(std::memory_order_relaxed);
+    s.rx_clips = rx_clips_atomic_.load(std::memory_order_relaxed);
     s.ptp = ptp_.status();
     return s;
 }
