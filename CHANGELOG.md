@@ -2,28 +2,36 @@
 
 All notable changes to the **NetAudioVS** (formerly **OpenDVS**) project are documented in this file.
 
-## [0.4.0] - 2026-12-09
+## [0.4.1] - 2026-12-10
 
 ### Added
 - **`48x48` Channel Preset (`apps/windows/main.cpp`, `apps/macos/main.swift`, `docs/USER_GUIDE.md`):**
   - Added `48x48` (`6 × 8 ch` TX flows) to the symmetric `Channels (TX × RX)` preset selector on both Windows and macOS (automatically using the 2-column level meter layout).
 - **8 Stereo WDM WaveRT Pairs (`drivers/windows/wdm_wavert/`):**
-  - Split the Windows WDM WaveRT driver into 8 independent stereo pairs (`NetAudioVS TX1-2`..`NetAudioVS TX15-16` for Playback and `NetAudioVS RX1-2`..`NetAudioVS RX15-16` for Recording) with per-pair kernel ring buffers so non-DAW Windows apps can route to separate channel pairs concurrently.
+  - Split the Windows WDM WaveRT driver into 8 independent stereo pairs (`NetAudioVS TX1-2`..`NetAudioVS TX15-16` for Playback and `NetAudioVS RX1-2`..`NetAudioVS RX15-16` for Recording) with per-pair kernel ring buffers and `PKEY_Device_DeviceDesc` endpoint names so non-DAW Windows apps can route to separate channel pairs concurrently.
 - **Documentation & Visuals (`README.md`, `docs/USER_GUIDE.md`, `docs/PR_LIST.md`):**
   - Added Windows & macOS UI screenshots to `README.md`, documented `CLOCK & STATUS` telemetry fields in `docs/USER_GUIDE.md`, and added `PR #4` (`64x64` soak test & production QA checklist) to `docs/PR_LIST.md`.
 
 ### Changed
-- **Project Rebrand (`OpenDVS` -> `NetAudioVS`):**
-  - Renamed the application, CLI daemon (`netaudiovs`), Control Panel (`NetAudioVSControl.exe` / `NetAudioVS.app`), ASIO driver (`NetAudioVS_ASIO.dll`), WDM WaveRT driver (`NetAudioVS_WaveRT.sys`), macOS CoreAudio HAL (`NetAudioVS.driver`), installer (`NetAudioVS-Setup.exe`), shared-memory bridge (`NetAudioVSShmV1`), documentation, and tests from `OpenDVS` to **NetAudioVS** while preserving all audio/network functionality.
+- **Version & Brand Assets:**
+  - Bumped version metadata across CMake, core, Windows Control Panel/Installer (`NetAudioVS v0.4.1 Setup (x64)`), and macOS bundles to `0.4.1`.
   - Preserved the existing `.ico`/`.icns` app icon artwork while updating the SVG/PNG brand logos (`docs/assets/netaudiovs-logo-*.svg` / `.png`) to `NetAudioVS`.
-  - Added MIT `LICENSE` with third-party SDK & trademark notices.
-  - Bumped version metadata to `0.4.0` (including Windows Installer UI title `NetAudioVS v0.4.0 Setup (x64)`).
 
 ### Fixed
 - **PTPv2 Servo Tracking Error (`include/dvs/ptp_clock.hpp`, `src/core/ptp_clock.cpp`):**
   - Reported the actual PTPv2 servo tracking phase error in `PtpStatus::offset_ns` (`off=` in `CLOCK & STATUS`, `0ns` when `LEADER`) instead of the raw `PTP_epoch - steady_clock` base offset.
 - **Windows Control Panel Header & Dropdown (`apps/windows/main.cpp`):**
-  - Measured the full `NetAudioVS` title width with `wcslen` so `v0.4.0` no longer overlaps the title, and increased the `Channels` combo dropdown height (`260 px` + `WS_VSCROLL`) so `64x64` is visible.
+  - Measured the full `NetAudioVS` title width with `wcslen` so the version label no longer overlaps the title, and increased the `Channels` combo dropdown height (`260 px` + `WS_VSCROLL`) so `64x64` is visible.
+
+## [0.4.0] - 2026-12-08
+
+### Changed
+- **Project Rebrand (`OpenDVS` -> `NetAudioVS`):**
+  - Renamed the application, CLI daemon (`netaudiovs`), Control Panel (`NetAudioVSControl.exe` / `NetAudioVS.app`), ASIO driver (`NetAudioVS_ASIO.dll`), WDM WaveRT driver (`NetAudioVS_WaveRT.sys`), macOS CoreAudio HAL (`NetAudioVS.driver`), installer (`NetAudioVS-Setup.exe`), shared-memory bridge (`NetAudioVSShmV1`), documentation, and tests from `OpenDVS` to **NetAudioVS** while preserving all audio/network functionality.
+  - Added MIT `LICENSE` with third-party SDK & trademark notices.
+  - Bumped version metadata to `0.4.0`.
+
+### Fixed
 - **macOS App Bundle Build Script (`apps/macos/build_app.sh`):**
   - Created `NetAudioVS.app/Contents/MacOS` and `Contents/Resources` before invoking `swiftc` so universal binary compilation succeeds on fresh clones where empty bundle directories are not tracked by Git.
 

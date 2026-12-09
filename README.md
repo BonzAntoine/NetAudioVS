@@ -100,7 +100,7 @@ NetAudioVS/
 
 ---
 
-## Current Development Status (`v0.4.0`)
+## Current Development Status (`v0.4.1`)
 
 See [CHANGELOG.md](CHANGELOG.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) for details.
 
