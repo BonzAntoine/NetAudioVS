@@ -41,6 +41,7 @@ Run **Mac** (or Windows) as the PTPv2 Leader fallback, and the other machine as 
   --name NetAudioVS-Mac \
   --label "macOS <-> Win11 (Leader)"
 ```
+*(macOS runs `320s` so the Leader stays active throughout Windows' warmup + `300s` measurement window.)*
 
 ### Step 2 — Start Windows (Measured Follower)
 ```powershell
@@ -112,16 +113,16 @@ Example `--out bench_results.md` output:
 
 ### Recorded Results (`netaudiovs bench`)
 
-*(Baseline `Before tuning` (`3d8c4ff`) retained for reference alongside the 5 most recent `After tuning` (`65498a6`) test runs.)*
+*(Baseline `Before tuning` (`3d8c4ff`) retained for reference alongside the 5 most recent `After tuning` (`65498a6`) test runs. All `TX`, `RX`, `Lost (%)`, `Late`, and `PTP` metrics below are single-node statistics measured on the **Windows** machine (`NetAudioVS-Win`), not an aggregate across both peers.)*
 
-| Scenario | Engine State | Channels | Latency | Duration | TX pkt/s (Mbps) | RX pkt | Lost | Late | PTP Role (Lock%) | PTP avg / p95 / max | Verdict |
+| Scenario | Engine State | Channels | Latency | Duration | TX pkt/s (Mbps) | RX pkt | Lost (%) | Late | PTP Role (Lock%) | PTP avg / p95 / max | Verdict |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Win ↔ macOS (baseline) | **Before tuning** (`3d8c4ff`) | `64×64` | `4 ms` | `302s` | `2,809` (`26.15`) | `2,044,980` | `322,528` | `10,351` | `LOCKED` (`99.9%`) | `2326.8us / 6988.1us / 20046.4us` | **FAIL** |
-| Local TX-only (0 RX routes) | **After tuning** (`65498a6`) | `64×64` | `4 ms` | `5s` | `7,999.6` (`74.49`) | `0` | `0` | `0` | `LEADER` (`100.0%`) | `0.0us` | **PASS** |
-| Win ↔ macOS (USB 3.0 re-test) | **After tuning** (`65498a6`) | `64×64` | `4 ms` | `302s` | `3,058` (`28.48`) | `1,990,189` | `422,999` | `634` | `LOCKED` (`100.0%`) | `2160.3us / 6383.4us / 21500.3us` | **FAIL** |
-| Win ↔ macOS (USB 3.0, run 1) | **After tuning** (`65498a6`) | `32×32` | `4 ms` | `302s` | `3,996` (`37.21`) | `1,182,140` | **`0`** | `1` | `LOCKED` (`100.0%`) | `365.8us / 1305.8us / 30797.2us` | **WARN** |
-| Win ↔ macOS (USB 3.0, run 2) | **After tuning** (`65498a6`) | `32×32` | `4 ms` | `302s` | `3,991` (`37.16`) | `1,184,376` | `620` | `2` | `LOCKED` (`100.0%`) | `313.9us / 1152.0us / 19329.7us` | **FAIL** |
-| Win ↔ macOS (USB 3.0, run 3) | **After tuning** (`65498a6`) | `32×32` | `6 ms` | `302s` | `3,990` (`37.15`) | `1,180,878` | `702` | `3` | `LOCKED` (`100.0%`) | `320.9us / 1249.7us / 38782.9us` | **FAIL** |
+| Win ↔ macOS (baseline) | **Before tuning** (`3d8c4ff`) | `64×64` | `4 ms` | `302s` | `2,809` (`26.15`) | `2,044,980` | `322,528` (`13.62%`) | `10,351` | `LOCKED` (`99.9%`) | `2326.8us / 6988.1us / 20046.4us` | **FAIL** |
+| Local TX-only (0 RX routes) | **After tuning** (`65498a6`) | `64×64` | `4 ms` | `5s` | `7,999.6` (`74.49`) | `0` | `0` (`0.00%`) | `0` | `LEADER` (`100.0%`) | `0.0us` | **PASS** |
+| Win ↔ macOS (USB 3.0 re-test) | **After tuning** (`65498a6`) | `64×64` | `4 ms` | `302s` | `3,058` (`28.48`) | `1,990,189` | `422,999` (`17.53%`) | `634` | `LOCKED` (`100.0%`) | `2160.3us / 6383.4us / 21500.3us` | **FAIL** |
+| Win ↔ macOS (USB 3.0, run 1) | **After tuning** (`65498a6`) | `32×32` | `4 ms` | `302s` | `3,996` (`37.21`) | `1,182,140` | **`0`** (`0.00%`) | `1` | `LOCKED` (`100.0%`) | `365.8us / 1305.8us / 30797.2us` | **WARN** |
+| Win ↔ macOS (USB 3.0, run 2) | **After tuning** (`65498a6`) | `32×32` | `4 ms` | `302s` | `3,991` (`37.16`) | `1,184,376` | `620` (`0.052%`) | `2` | `LOCKED` (`100.0%`) | `313.9us / 1152.0us / 19329.7us` | **FAIL** |
+| Win ↔ macOS (USB 3.0, run 3) | **After tuning** (`65498a6`) | `32×32` | `6 ms` | `302s` | `3,990` (`37.15`) | `1,180,878` | `702` (`0.059%`) | `3` | `LOCKED` (`100.0%`) | `320.9us / 1249.7us / 38782.9us` | **FAIL** |
 
 ### Key Technical Findings
 1. **Before vs. After `Aes67Engine` Tuning (`65498a6`):**

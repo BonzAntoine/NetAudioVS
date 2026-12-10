@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a crash, audio glitch, driver issue, or build failure
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 10 (x64)
+        - Windows 11 (x64)
+        - macOS Intel (x86_64)
+        - macOS Apple Silicon (arm64)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: NetAudioVS Version
+      placeholder: "e.g. v0.4.2"
+    validations:
+      required: true
+  - type: input
+    id: nic
+    attributes:
+      label: Network Adapter / Switch
+      placeholder: "e.g. Intel I225-V PCIe / TP-LINK USB 3.0 / Managed Gigabit Switch"
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: What happened vs. what you expected?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Set Channels to ...
+        2. Set Latency to ...
+        3. Click Start ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / CLOCK & STATUS output
+      description: Paste any relevant `tx=... rx=... lost=... ptp=... off=...` or terminal output.
+      render: text

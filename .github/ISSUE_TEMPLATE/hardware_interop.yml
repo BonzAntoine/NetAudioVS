@@ -1,0 +1,49 @@
+name: Hardware Interop / Apple Silicon Report
+description: Share test results on Apple Silicon (M1-M4), PCIe/Thunderbolt NICs, or physical AES67/Dante hardware
+title: "[Interop]: "
+labels: ["testing", "interop"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform Tested
+      options:
+        - macOS Apple Silicon (M1/M2/M3/M4)
+        - macOS Intel
+        - Windows 10/11 (x64)
+    validations:
+      required: true
+  - type: input
+    id: peer
+    attributes:
+      label: Peer Device / Mixer / Software
+      placeholder: "e.g. Midas M32 + DN32-DANTE, Focusrite RedNet, Q-SYS, macOS <-> Windows"
+    validations:
+      required: true
+  - type: input
+    id: nic
+    attributes:
+      label: Network Adapter & Link Speed
+      placeholder: "e.g. Built-in Thunderbolt/PCIe GbE, ASIX AX88179B, 1 Gbps Full-Duplex"
+    validations:
+      required: true
+  - type: input
+    id: config
+    attributes:
+      label: Audio Config
+      placeholder: "e.g. 32x32 @ 48 kHz, 4 ms latency, 300s"
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: netaudiovs bench / Control Panel Results
+      description: Paste the Markdown table row or CLI summary (`tx`, `rx`, `lost`, `late`, `ptp`, `off`).
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional Notes
+      description: DAW used (Reaper, Logic, Cubase, etc.), driver mode (ASIO/WDM/CoreAudio), or any audio glitches observed.
