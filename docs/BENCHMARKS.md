@@ -140,8 +140,31 @@ Example `--out bench_results.md` output:
 
 ## Hardware Interoperability (`Windows ↔ Midas M32 + DN32-DANTE`)
 
-Live bidirectional audio + PTPv2 (`LOCKED`) interoperability with **Midas M32 Live + Klark Teknik DN32-DANTE** is verified in Control Panel testing; formal `netaudiovs bench` soak metrics will be recorded here:
+Live bidirectional audio + PTPv2 (`LOCKED`) soak test verified on the church production PC against a physical **Midas M32 Live + Klark Teknik DN32-DANTE** (`NetAudioVS v0.4.2`):
+
+### Church PC Test Environment
+
+| Component | Windows Node (`Church PC`) | Hardware Peer |
+| :--- | :--- | :--- |
+| **Machine** | Gigabyte `B360M-DS3H` (`B360M DS3H` Desktop) | Midas M32 Live + Klark Teknik `DN32-DANTE` |
+| **OS** | Microsoft Windows 10 Pro (Build `19045`, x64) | Dante / Brooklyn II Firmware (AES67 Mode Enabled) |
+| **CPU** | Intel Core `i7-8700` @ 3.20 GHz (`6` cores / `12` threads) | — |
+| **RAM** | 16 GB (15.9 GB usable) | — |
+| **Network Adapter** | Realtek Gaming GbE Family Controller (`PCI\VEN_10EC&DEV_8168&SUBSYS_E0001458&REV_16`, driver `10.36.701.2019`, `2019-07-01`), native PCIe `1 Gbps` (`192.168.3.60/24`) | `DN32-DANTE` Primary `1 Gbps` Ethernet |
+| **PTPv2 Role** | Follower (`LOCKED`) | Grandmaster (`Master`) |
+| **Audio Format** | 48,000 Hz, L24 PCM, 1 ms packet time, 8 ch per AES67 flow | 48,000 Hz, L24 PCM, 4 × 8-ch AES67 multicast flows |
+
+### Recorded Results (`M32 + DN32-DANTE`)
 
 | Scenario | Channels | Latency | Duration | TX pkt/s (Mbps) | RX pkt | Lost | Late | PTP Role (Lock%) | PTP avg / p95 / max | Verdict |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Win ↔ M32 + DN32-DANTE *(pending formal `bench` run)* | `32×32` | `4 ms` | `300s` | — | — | — | — | `LOCKED` | — | *Pending* |
+| Win10 (Church PC) ↔ M32 + DN32-DANTE *(logged as `Win11` label in CLI run)* | `32×32` | `4 ms` | `301s` | `4,000` (`37.25`) | `1,203,366` | **`0`** | **`0`** | `LOCKED` (`100.0%`) | **`26.5us / 80.4us / 171.4us`** | **PASS** |
+
+### Analysis (`M32 + DN32-DANTE` vs. USB 3.0 `Win ↔ macOS`)
+
+1. **Zero Packet Loss & Exact Timer Pacing (`0 Lost`, `0 Late`, `4,000 pkt/s`):**
+   - Over `301 s` at `32×32 @ 4 ms` (`4` TX flows + `4` RX flows = `8,000` packets/s bidirectional), Windows hit the exact `4,000 pkt/s` (`37.25 Mbps`) TX target with **zero missed 1 ms timer ticks (`Late = 0`)** and received all **`1,203,366` RX packets** from `DN32-DANTE` with **`0` drops**.
+2. **Sub-200 µs Hardware PTPv2 Tracking (`26.5 µs` avg / `80.4 µs` p95 / `171.4 µs` max):**
+   - Locked `100.0%` to the `DN32-DANTE` hardware Grandmaster, peak offset stayed at **`171.4 µs`** — well under the `< 500 µs` avg / `< 5,000 µs` max target and **>100× tighter** than the `19–38 ms` spikes seen on the USB 3.0 NIC in the `Win ↔ macOS` tests.
+3. **Confirms USB 3.0 NIC Bottleneck Hypothesis:**
+   - Moving from a USB 3.0 Ethernet adapter (which produced `1–3` late ticks, `0.05%` loss on runs 2–3, and `19–38 ms` PTP spikes at `32×32`) to a native PCIe Gigabit NIC (`Realtek PCIe GbE`) + hardware `DN32-DANTE` clock completely eliminated packet loss, late ticks, and USB scheduling jitter — validating `32×32 @ 4 ms` as production-ready for church M32 use.
